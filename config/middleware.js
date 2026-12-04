@@ -19,7 +19,7 @@
 'use strict';
 
 const path = require('path');
-const escape = require('escape-string-regexp');
+const escape = require('escape-string-regexp').default;
 
 function base64SourceMap(source) {
     const base64 = Buffer.from(JSON.stringify(source.map()), 'utf8').toString('base64');
