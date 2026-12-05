@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { assistanceToken, createImageDownloadUrl } from './TowerApi';
+import { assistanceToken, beginAssistance, createImageDownloadUrl, endAssistance } from './TowerApi';
 
 describe('TowerApi', () => {
     const fetchMock = jest.fn();
@@ -79,6 +79,51 @@ describe('TowerApi', () => {
         expect(result.downloadUrl).toBeInstanceOf(URL);
         expect(result.downloadUrl.href).toBe('https://files.example/photo.jpg');
         expect(result.expiresOn).toBeInstanceOf(Date);
+    });
+
+    it('preserves the backend meeting ID when beginning assistance', async () => {
+        fetchMock.mockResolvedValue({
+            ok: true,
+            text: async () => JSON.stringify({
+                meeting: 'backend-meeting',
+                assistanceRequest: {
+                    user: {communicationUserId: 'caller', username: 'Caller'},
+                    startDateTime: '2026-12-01T12:00:00.000Z'
+                }
+            })
+        });
+
+        const result = await beginAssistance();
+
+        expect(result.meeting).toBe('backend-meeting');
+        expect(result.assistanceRequest.startDateTime).toBeInstanceOf(Date);
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://tower.example/beginAssistance',
+            expect.objectContaining({method: 'POST', credentials: 'include'})
+        );
+    });
+
+    it.each([false, true])('posts the billing choice nonBillable=%s with the meeting ID', async nonBillable => {
+        fetchMock.mockResolvedValue({ok: true, text: async () => '{}'});
+
+        await expect(endAssistance('backend-meeting', nonBillable)).resolves.toBeUndefined();
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://tower.example/endAssistance',
+            {
+                method: 'POST',
+                credentials: 'include',
+                headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
+                body: JSON.stringify({meeting: 'backend-meeting', nonBillable})
+            }
+        );
+    });
+
+    it('does not retry failed completion requests', async () => {
+        fetchMock.mockResolvedValue({ok: false, statusText: 'Not Found'});
+
+        await expect(endAssistance('backend-meeting', true)).rejects.toThrow('Not Found');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('throws when the backend responds with an error status', async () => {

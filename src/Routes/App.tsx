@@ -22,7 +22,7 @@
 //
 //
 
-import { Context, createContext, Dispatch, SetStateAction, useState } from 'react';
+import { Context, createContext, Dispatch, SetStateAction, useCallback, useState } from 'react';
 import './App.scss';
 import LaunchScreen from '../Components/LaunchScreen';
 import CallScreen from '../Components/CallScreen';
@@ -31,6 +31,8 @@ import { CallAgentProvider, CallClientProvider } from '@azure/communication-reac
 import UserToken from '../Models/UserToken';
 import CallOptionsDialog from '../Components/CallOptionsDialog';
 import useCallingStack from '../Hooks/useCallingStack';
+import useAssistanceBilling from '../Hooks/useAssistanceBilling';
+import BillingScreen from '../Components/BillingScreen';
 
 const App = () => {
 
@@ -44,12 +46,20 @@ const App = () => {
     const [userToken, setUserToken] = useState<UserToken|undefined>();
 
     const {callClient, callAgent, isCallingStackReady, resetCallingStack} = useCallingStack(userToken);
+    const {isBillingPending, requestBilling, submitBillingChoice} = useAssistanceBilling();
+
+    const onCallEnded = useCallback((meeting?: string) => {
+        if (meeting) { requestBilling(meeting); }
+        setIsOnCall(false);
+    }, [requestBilling]);
 
     return (
         <div id='app'>
             <AppContext.Provider value={{
                 isOnCall,
                 setIsOnCall,
+                isBillingPending,
+                onCallEnded,
                 isPresentingCallOptionsDialog,
                 setIsPresentingCallOptionsDialog,
                 isCallingStackReady,
@@ -62,10 +72,11 @@ const App = () => {
                 </header>
                 <div>
                     <LaunchScreen></LaunchScreen>
+                    {isBillingPending && <BillingScreen onSubmit={submitBillingChoice}/>}
                     {callClient && callAgent &&
                         <CallClientProvider callClient={callClient}>
                             <CallAgentProvider callAgent={callAgent}>
-                                {isPresentingCallOptionsDialog &&
+                                {isPresentingCallOptionsDialog && !isBillingPending &&
                                     <CallOptionsDialog onClose={() => setIsPresentingCallOptionsDialog(false)}/>
                                 }
                                 <CallScreen/>
@@ -84,6 +95,8 @@ const App = () => {
 export const AppContext: Context<{
     isOnCall: boolean,
     setIsOnCall: Dispatch<SetStateAction<boolean>>,
+    isBillingPending: boolean,
+    onCallEnded: (meeting?: string) => void,
     isPresentingCallOptionsDialog: boolean,
     setIsPresentingCallOptionsDialog: Dispatch<SetStateAction<boolean>>,
     isCallingStackReady: boolean,
@@ -93,6 +106,8 @@ export const AppContext: Context<{
 }> = createContext({
     isOnCall: false as boolean,
     setIsOnCall: _ => {},
+    isBillingPending: false as boolean,
+    onCallEnded: _ => {},
     isPresentingCallOptionsDialog: false as boolean,
     setIsPresentingCallOptionsDialog: _ => {},
     isCallingStackReady: false as boolean,

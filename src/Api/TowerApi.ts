@@ -67,10 +67,17 @@ export async function offerAssistance(): Promise<{assistanceRequest?: Assistance
  *
  * This will remove the oldest unanswered AssistanceRequest from the queue on the backend and return it.
  *
- * @return The assistance request that the assistant is supposed to answer.
+ * @return The assistance request and the backend meeting ID used to end assistance.
  */
-export async function beginAssistance(): Promise<{assistanceRequest: AssistanceRequest}> {
+export async function beginAssistance(): Promise<{meeting: string, assistanceRequest: AssistanceRequest}> {
     return request('POST', '/beginAssistance');
+}
+
+/**
+ * Record completion and the billing choice for the meeting returned by beginAssistance.
+ */
+export async function endAssistance(meeting: string, nonBillable: boolean): Promise<void> {
+    await request('POST', '/endAssistance', {meeting, nonBillable});
 }
 
 /**
