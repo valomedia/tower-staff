@@ -61,6 +61,20 @@
 - `src/Lib/` contains small parsing and reviver helpers.
 - `src/setupTests.ts` is the Jest setup file.
 
+## Call Completion
+
+- Preserve the backend `meeting` from `beginAssistance` for `endAssistance`;
+  it is not the ACS call or group ID.
+- Billing state and its 60-second deadline belong in `App`'s `useAssistanceBilling` hook,
+  outside ACS providers that unmount during forced teardown.
+- Time spent answering the billing prompt intentionally counts toward call duration.
+  Submit only on selection or timeout;
+  timeout is non-billable.
+  Completion is fire-and-forget with no retries or save confirmation.
+- Pause launch polling, ringing, acceptance, and token-expiry reload while billing is pending.
+  Lifecycle tests mock ACS in `src/Routes/App.test.tsx`;
+  browser integration tests still exclude successful calls.
+
 ## Code Conventions
 
 - Keep React app code in TypeScript and TSX.

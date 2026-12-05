@@ -45,12 +45,22 @@ export default function LaunchScreen() {
     const {
         isOnCall,
         setIsOnCall,
+        isBillingPending,
         isPresentingCallOptionsDialog,
         setIsPresentingCallOptionsDialog,
         isCallingStackReady,
         userToken,
         setUserToken
     } = useContext(AppContext);
+
+    const isBusy = isOnCall || isBillingPending;
+    const headingRef = useRef<HTMLHeadingElement>(null);
+    const wasBillingPendingRef = useRef(isBillingPending);
+
+    useEffect(() => {
+        if (wasBillingPendingRef.current && !isBillingPending) { headingRef.current?.focus(); }
+        wasBillingPendingRef.current = isBillingPending;
+    }, [isBillingPending]);
 
     /*
      * Whether a connection with the backend has been established.
@@ -79,7 +89,7 @@ export default function LaunchScreen() {
      * Join call.
      */
     const handleAccept = () => {
-        setIsOnCall(true);
+        if (!isBusy && isCallingStackReady) { setIsOnCall(true); }
     };
 
     /*
@@ -124,29 +134,35 @@ export default function LaunchScreen() {
 
     // Poll for pending assistance requests once backend setup is complete.
     useEffect(() => {
-        if (isOnCall) {
+        if (isBusy) {
             setIsRinging(false);
             return;
         }
 
         if (!hasBackend) { return; }
 
+        let cancelled = false;
         const intervalId = window.setInterval(() => {
             TowerApi
                 .offerAssistance()
                 .then(offerAssistanceResponse => {
-                    setIsRinging(!!offerAssistanceResponse.assistanceRequest);
+                    if (!cancelled) { setIsRinging(!!offerAssistanceResponse.assistanceRequest); }
                 })
-                .catch(() => setIsRinging(false));
+                .catch(() => {
+                    if (!cancelled) { setIsRinging(false); }
+                });
         }, 2000);
 
-        return () => window.clearInterval(intervalId);
-    }, [hasBackend, isOnCall]);
+        return () => {
+            cancelled = true;
+            window.clearInterval(intervalId);
+        };
+    }, [hasBackend, isBusy]);
 
     // Trigger ringtone.
     useEffect(
         () => {
-            if (isRinging && isRingtoneEnabled && !isOnCall) {
+            if (isRinging && isRingtoneEnabled && !isBusy) {
                 if (audioRef.current.paused) {
                     audioRef.current.currentTime = 0;
                     audioRef.current.play().catch(() => {
@@ -160,24 +176,24 @@ export default function LaunchScreen() {
                 }
             }
         },
-        [isRinging, isOnCall, isRingtoneEnabled]);
+        [isRinging, isBusy, isRingtoneEnabled]);
 
     // Refresh if a call comes in and the token is about to expire.
     useEffect(
         () => {
             // Refresh if our session is about to expire.
-            if (isRinging
+            if (isRinging && !isBusy
                 && (userToken?.expiresOn.getTime() || 0) < Date.now() + ASSISTANCE_SESSION_MAXIMUM_DURATION_MS
             ) {window.location.reload();}
         },
-        [isRinging, userToken?.expiresOn]
+        [isRinging, isBusy, userToken?.expiresOn]
     );
 
     return (
-        <div id='launch-screen' className='screen' hidden={isOnCall}>
+        <div id='launch-screen' className='screen' hidden={isBusy} inert={isBusy ? '' : undefined}>
             <main>
                 <img src={logoAnimated} className='launch-screen-logo' alt='logo'/>
-                <h1>Tower</h1>
+                <h1 ref={headingRef} tabIndex={-1}>Tower</h1>
                 <p>
                     {
                         isOnCall ? 'Verbindung hergestellt'
@@ -189,14 +205,14 @@ export default function LaunchScreen() {
                 <button
                     id='accept-button'
                     className='primary'
-                    disabled={!isRinging || !isCallingStackReady}
+                    disabled={isBusy || !isRinging || !isCallingStackReady}
                     onClick={handleAccept}
                 >
                     <FontAwesomeIcon icon={faPhone}/>
                     &nbsp;
                     Anfrage annehmen
                 </button>
-                <audio src={videoChatCalling} ref={audioRef} muted={isOnCall} loop></audio>
+                <audio src={videoChatCalling} ref={audioRef} muted={isBusy} loop></audio>
                 <nav>
                     <ul>
                         <li>

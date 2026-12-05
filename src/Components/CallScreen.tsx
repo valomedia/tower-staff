@@ -66,6 +66,13 @@ import { UserData } from '../Models/UserData';
 import ProfileComponent from './ProfileComponent';
 import { FULL_ROTATION, ROTATION_STEP, RotationAngle } from '../Models/RotationAngle';
 
+type CallSession = {
+    meeting?: string,
+    call?: Call,
+    isHangingUp: boolean,
+    unsubscribe?: () => void
+};
+
 const DATA_CHANNEL_ID = 1000;
 
 const DATA_CHANNEL_BANDWIDTH_KBPS = 32;
@@ -90,7 +97,7 @@ export default function CallScreen() {
      */
     const {
         isOnCall,
-        setIsOnCall,
+        onCallEnded,
         isPresentingCallOptionsDialog,
         setIsPresentingCallOptionsDialog,
         resetCallingStack
@@ -293,7 +300,7 @@ export default function CallScreen() {
 
     const hangUpTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
 
-    const forceTearingDownCallRef = useRef(false);
+    const activeSessionRef = useRef<CallSession>();
 
     const clearPendingHangUpTimeout = () => {
         if (!hangUpTimeoutRef.current) { return; }
@@ -302,15 +309,17 @@ export default function CallScreen() {
         hangUpTimeoutRef.current = undefined;
     };
 
-    const finalizeCallEnd = useCallback(() => {
+    const finalizeCallEnd = useCallback((session: CallSession) => {
+        if (activeSessionRef.current !== session) { return; }
+
+        activeSessionRef.current = undefined;
+        session.unsubscribe?.();
         const canvas = canvasRef.current;
         const context = canvas?.getContext("2d");
         const videoContainer = videoContainerRef.current;
 
         clearPendingHangUpTimeout();
-        forceTearingDownCallRef.current = false;
-
-        setIsOnCall(false);
+        onCallEnded(session.meeting);
         setIsCallConnected(false);
         setIsDataChannelAvailable(false);
         setIsHangingUp(false);
@@ -345,21 +354,18 @@ export default function CallScreen() {
             context?.clearRect(0, 0, canvas.width, canvas.height);
         }
         setIsVideoMaximized(false);
-    }, [clearPhoto, setIsOnCall]);
+    }, [clearPhoto, onCallEnded]);
 
-    const forceResetActiveCall = useCallback(async (reason: string) => {
-        if (forceTearingDownCallRef.current) { return; }
+    const forceResetActiveCall = useCallback(async (session: CallSession, reason: string) => {
+        if (activeSessionRef.current !== session) { return; }
 
-        forceTearingDownCallRef.current = true;
-        setIsHangingUp(true);
         console.warn(reason);
-
+        // Publish billing before resetting the providers that own this component.
+        finalizeCallEnd(session);
         try {
             await resetCallingStack();
         } catch (error) {
             console.error('Failed to reset ACS calling stack.', error);
-        } finally {
-            finalizeCallEnd();
         }
     }, [finalizeCallEnd, resetCallingStack]);
 
@@ -614,26 +620,25 @@ export default function CallScreen() {
     /*
      * End the call.
      */
-    const endCall = (callToEnd?: Call) => {
-        if (!callToEnd) {
-            finalizeCallEnd();
+    const endCall = (session = activeSessionRef.current) => {
+        if (!session || activeSessionRef.current !== session || session.isHangingUp) { return; }
+
+        const callToEnd = session.call;
+        if (!callToEnd || callToEnd.state === 'Disconnected') {
+            finalizeCallEnd(session);
             return;
         }
 
-        if (isHangingUp || forceTearingDownCallRef.current) { return; }
-
-        if (callToEnd.state === 'Disconnected') {
-            finalizeCallEnd();
-            return;
-        }
-
+        session.isHangingUp = true;
         setIsHangingUp(true);
         clearPendingHangUpTimeout();
         hangUpTimeoutRef.current = setTimeout(
             async () => {
-                if (callToEnd.state === 'Disconnected' || forceTearingDownCallRef.current) { return; }
-
-                await forceResetActiveCall(`Call ${callToEnd.id} did not disconnect cleanly; resetting ACS call stack.`);
+                if (callToEnd.state === 'Disconnected') {
+                    finalizeCallEnd(session);
+                    return;
+                }
+                await forceResetActiveCall(session, `Call ${callToEnd.id} did not disconnect cleanly; resetting ACS call stack.`);
             },
             FORCE_CALL_TEARDOWN_DELAY_MS
         );
@@ -641,8 +646,9 @@ export default function CallScreen() {
         callToEnd
             .hangUp({forEveryone: true})
             .catch(async error => {
+                if (activeSessionRef.current !== session) { return; }
                 console.error('Failed to hang up the call cleanly; resetting ACS call stack.', error);
-                await forceResetActiveCall(`Hang-up failed for call ${callToEnd.id}; resetting ACS call stack.`);
+                await forceResetActiveCall(session, `Hang-up failed for call ${callToEnd.id}; resetting ACS call stack.`);
             });
     };
 
@@ -700,42 +706,57 @@ export default function CallScreen() {
      * This will take the AssistanceRequest from the backend and use it to start a call and subscribe to all the
      * necessary events.
      */
-    const startCall = async ({assistanceRequest}: {assistanceRequest: AssistanceRequest}) => {
+    const startCall = (session: CallSession, assistanceRequest: AssistanceRequest) => {
         const call = callAgent!.join({groupId: crypto.randomUUID()});
-
+        session.call = call;
         setCall(call);
 
         console.log(`Call Id: ${call.id}`);
         console.log(`Call state: ${call.state}`);
 
-        call.on('idChanged', () =>
-            console.log(`Call Id changed: ${call.id}`)
-        );
+        const onIdChanged = () => console.log(`Call Id changed: ${call.id}`);
+        let hasConnected = false;
+        const onStateChanged = () => {
+            if (activeSessionRef.current !== session) { return; }
 
-        call.on('stateChanged', async () => {
             console.log(`Call state changed: ${call.state}`);
             switch (call.state) {
                 case 'Connected':
-                    console.log("Adding user:", assistanceRequest.user);
-                    call?.addParticipant(assistanceRequest.user);
-                    setIsCallConnected(true);
-                    createDataChannel(call);
-                    console.log('Call started');
+                    if (hasConnected || session.isHangingUp) { return; }
+                    hasConnected = true;
+                    try {
+                        call.addParticipant(assistanceRequest.user);
+                        setIsCallConnected(true);
+                        createDataChannel(call);
+                    } catch (error) {
+                        console.error('Failed to set up the call.', error);
+                        void forceResetActiveCall(session, 'Call setup failed; resetting ACS call stack.');
+                    }
                     break;
                 case 'Disconnected':
-                    finalizeCallEnd();
+                    finalizeCallEnd(session);
                     console.log(`Call ended, call end reason=${JSON.stringify(call.callEndReason)}`);
                     break;
             }
-        });
-
-        call.remoteParticipants.forEach(subscribeToRemoteParticipant);
-        call.on('remoteParticipantsUpdated', ({added, removed}) => {
+        };
+        const onParticipantsUpdated = ({added, removed}: {added: RemoteParticipant[], removed: RemoteParticipant[]}) => {
+            if (activeSessionRef.current !== session) { return; }
             added.forEach(subscribeToRemoteParticipant);
 
-            // End the call, if the user unexpectedly drops.
-            if (removed.length) {endCall(call);}
-        });
+            // End the call if the user unexpectedly drops.
+            if (removed.length) { endCall(session); }
+        };
+
+        call.on('idChanged', onIdChanged);
+        call.on('stateChanged', onStateChanged);
+        call.on('remoteParticipantsUpdated', onParticipantsUpdated);
+        session.unsubscribe = () => {
+            call.off('idChanged', onIdChanged);
+            call.off('stateChanged', onStateChanged);
+            call.off('remoteParticipantsUpdated', onParticipantsUpdated);
+        };
+        call.remoteParticipants.forEach(subscribeToRemoteParticipant);
+        onStateChanged();
     };
 
     const subscribeToRemoteParticipant = (remoteParticipant: RemoteParticipant): void => {
@@ -851,24 +872,42 @@ export default function CallScreen() {
 
     useEffect(
         () => {
-            if (isOnCall) {
-                TowerApi
-                    .beginAssistance()
-                    .then(startCall)
-                    .catch(error => {
-                        console.error(error);
-                        finalizeCallEnd();
-                    });
-            }
+            if (!isOnCall || activeSessionRef.current) { return; }
+
+            const session: CallSession = {isHangingUp: false};
+            activeSessionRef.current = session;
+            TowerApi
+                .beginAssistance()
+                .then(({meeting, assistanceRequest}) => {
+                    // Hang-up may have happened while the request was in flight.
+                    if (activeSessionRef.current !== session) {
+                        void TowerApi.endAssistance(meeting, true)
+                            .catch(error => console.error('Failed to end cancelled assistance.', error));
+                        return;
+                    }
+                    session.meeting = meeting;
+                    startCall(session, assistanceRequest);
+                })
+                .catch(error => {
+                    if (activeSessionRef.current !== session) { return; }
+                    console.error(error);
+                    if (session.call) {
+                        void forceResetActiveCall(session, 'Call setup failed; resetting ACS call stack.');
+                    } else {
+                        finalizeCallEnd(session);
+                    }
+                });
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [isOnCall, setIsOnCall]
+        [isOnCall]
     );
 
     useEffect(
         () =>
             () => {
                 clearPendingHangUpTimeout();
+                activeSessionRef.current?.unsubscribe?.();
+                activeSessionRef.current = undefined;
             },
         []
     );
@@ -884,7 +923,7 @@ export default function CallScreen() {
 
     return (
         <CallProvider call={call}>
-            <div id='call-screen' className='screen' hidden={!isOnCall}>
+            <div id='call-screen' className='screen' hidden={!isOnCall} inert={!isOnCall ? '' : undefined}>
                 <main className={isVideoMaximized ? 'maximized' : ''}>
                     <div id='no-video-indicator'><FontAwesomeIcon icon={faVideoSlash}/></div>
                     <div id='hold-indicator' hidden={!isCallOnHold || isResumingCall}>
@@ -1058,7 +1097,7 @@ export default function CallScreen() {
                     >
                         <FontAwesomeIcon icon={faGear}/>
                     </button>
-                    <button id='hangup-button' disabled={isHangingUp} onClick={() => endCall(call)}>
+                    <button id='hangup-button' disabled={isHangingUp} onClick={() => endCall()}>
                         {isHangingUp ? (
                             <div className='spinner-container'>
                                 <div className='loading-spinner'/>
