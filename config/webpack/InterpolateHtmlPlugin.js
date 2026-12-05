@@ -18,7 +18,7 @@
 
 'use strict';
 
-const escapeStringRegexp = require('escape-string-regexp');
+const escapeStringRegexp = require('escape-string-regexp').default;
 
 /**
  * Works in tandem with HtmlWebpackPlugin to replace %VARIABLE% placeholders in index.html.
