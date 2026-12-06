@@ -713,22 +713,8 @@ module.exports = function (webpackEnv) {
                     '.cache/.eslintcache'
                 ),
                 cwd: paths.appPath,
-                resolvePluginsRelativeTo: __dirname,
-                baseConfig: {
-                    extends: ['plugin:react/recommended', 'plugin:react-hooks/recommended'],
-                    plugins: ['@typescript-eslint'],
-                    parser: '@typescript-eslint/parser',
-                    parserOptions: {
-                        ecmaVersion: 2018,
-                        sourceType: 'module',
-                        ecmaFeatures: {jsx: true},
-                    },
-                    settings: {react: {version: 'detect'}},
-                    rules: {
-                        'react/react-in-jsx-scope': hasJsxRuntime ? 'off' : 'error',
-                        'react/prop-types': 'off',
-                    },
-                },
+                configType: 'flat',
+                overrideConfigFile: path.resolve(paths.appPath, 'eslint.config.mjs'),
             }),
         ].filter(Boolean),
         // Turn off performance processing because we use
