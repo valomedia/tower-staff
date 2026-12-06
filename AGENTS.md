@@ -23,7 +23,7 @@
 - Install Chromium with `npx playwright install --with-deps chromium`.
   Run browser integration tests and their typecheck with `npm run test:integration`.
   `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` can select an existing Chromium executable.
-- Run ESLint with `npm run lint`.
+- Run ESLint and its configuration regression tests with `npm run lint`.
 - Build production assets with `npm run build`.
 - CI uses the shared `valomedia/github-workflows` Node/npm workflow without overriding its default Node.js version.
   The shared workflow installs dependencies with `npm ci --include=dev`,
@@ -102,6 +102,13 @@
 
 - `config/` and `scripts/` are Node.js files using CommonJS `require` and `module.exports`.
 - Keep those files in CommonJS unless the whole toolchain is intentionally migrated.
+- ESLint 10 uses `eslint.config.mjs` for both CLI and webpack linting.
+  This file is ESM because `@eslint-react/eslint-plugin` v5 is import-only;
+  the rest of the tooling stays CommonJS.
+  React rules are explicitly mapped from the previous policy,
+  with the original two `react-hooks` rules retained.
+  Do not enable the broader recommended/compiler presets as an incidental dependency update.
+  `scripts/test-eslint.js` verifies lint coverage with valid and invalid snippets.
 - The custom webpack config is based on Create React App conventions;
   inspect existing helpers before changing build behavior.
 - Keep `onlyRemoveTypeImports: false` in the TypeScript presets
