@@ -1,10 +1,20 @@
-//
-//  start.js
-//  tower-staff
-//
-//  Created by Jean-Pierre Höhmann on 2024-05-26.
-//  Copyright © 2024 valo.media GmbH. All rights reserved.
-//
+/*
+ * Copyright (c) 2024-2026 valo.media GmbH
+ * All rights reserved.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
 // Do this as the first thing so that any code reading it knows the right env.
 process.env.BABEL_ENV = 'development';
@@ -21,24 +31,22 @@ process.on('unhandledRejection', err => {
 require('../config/env');
 
 const fs = require('fs');
-const chalk = require('react-dev-utils/chalk');
+const chalk = require('chalk').default;
 const webpack = require('webpack');
 const WebpackDevServer = require('webpack-dev-server');
-const clearConsole = require('react-dev-utils/clearConsole');
-const checkRequiredFiles = require('react-dev-utils/checkRequiredFiles');
-const {
-    choosePort,
-    createCompiler,
-    prepareProxy,
-    prepareUrls,
-} = require('react-dev-utils/WebpackDevServerUtils');
-const openBrowser = require('react-dev-utils/openBrowser');
 const semver = require('semver');
 const paths = require('../config/paths');
 const configFactory = require('../config/webpack.config');
 const createDevServerConfig = require('../config/webpackDevServer.config');
 const getClientEnvironment = require('../config/env');
-const react = require(require.resolve('react', {paths: [paths.appPath]}));
+const {
+    checkRequiredFiles,
+    choosePort,
+    clearConsole,
+    createCompiler,
+    prepareProxy,
+    prepareUrls,
+} = require('./utils');
 
 const env = getClientEnvironment(paths.publicUrlOrPath.slice(0, -1));
 const useYarn = fs.existsSync(paths.yarnLockFile);
@@ -58,18 +66,11 @@ if (process.env.HOST) {
         chalk.cyan(`Attempting to bind to HOST environment variable: ${chalk.yellow(chalk.bold(process.env.HOST))}`)
     );
     console.log(`If this was unintentional, check that you haven't mistakenly set it in your shell.`);
-    console.log(`Learn more here: ${chalk.yellow('https://cra.link/advanced-config')}\n`);
+    console.log();
 }
 
-// We require that you explicitly set browsers and do not fall back to
-// browserslist defaults.
-const {checkBrowsers} = require('react-dev-utils/browsersHelper');
-checkBrowsers(paths.appPath, isInteractive)
-    .then(() => {
-        // We attempt to use the default port, but if it is busy, we offer the user to run on a different port.
-        // `choosePort()` Promise resolves to the next free port.
-        return choosePort(HOST, DEFAULT_PORT);
-    })
+const react = require(require.resolve('react', {paths: [paths.appPath]}));
+choosePort(HOST, DEFAULT_PORT)
     .then(port => {
         if (port == null) {
             // We have not found a port.
@@ -97,10 +98,8 @@ checkBrowsers(paths.appPath, isInteractive)
             useTypeScript,
             webpack,
         });
-        // Load proxy config
-        const proxySetting = require(paths.appPackageJson).proxy;
         const proxyConfig = prepareProxy(
-            proxySetting,
+            process.env.TOWER_PROXY_TARGET,
             paths.appPublic,
             paths.publicUrlOrPath
         );
@@ -128,7 +127,9 @@ checkBrowsers(paths.appPath, isInteractive)
             }
 
             console.log(chalk.cyan('Starting the development server...\n'));
-            openBrowser(urls.localUrlForBrowser);
+            if (process.env.BROWSER !== 'none') {
+                import('open').then(({default: open}) => open(urls.localUrlForBrowser));
+            }
         });
 
         ['SIGINT', 'SIGTERM'].forEach(function (sig) {

@@ -1,26 +1,49 @@
-//
-//  paths.js
-//  tower-staff
-//
-//  Created by Jean-Pierre Höhmann on 2024-05-26.
-//  Copyright © 2024 valo.media GmbH. All rights reserved.
-//
+/*
+ * Copyright (c) 2024-2026 valo.media GmbH
+ * All rights reserved.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
+const {URL} = require('url');
 const path = require('path');
 const fs = require('fs');
-const getPublicUrlOrPath = require('react-dev-utils/getPublicUrlOrPath');
 
-// Make sure any symlinks in the project folder are resolved:
-// https://github.com/facebook/create-react-app/issues/637
 const appDirectory = fs.realpathSync(process.cwd());
 const resolveApp = relativePath => path.resolve(appDirectory, relativePath);
 
+function getPublicUrlOrPath(isEnvDevelopment, homepage, envPublicUrl) {
+    const stubDomain = 'https://tower-staff.app';
+    if (envPublicUrl) {
+        envPublicUrl = envPublicUrl.endsWith('/') ? envPublicUrl : envPublicUrl + '/';
+        const validPublicUrl = new URL(envPublicUrl, stubDomain);
+        return isEnvDevelopment
+            ? envPublicUrl.startsWith('.') ? '/' : validPublicUrl.pathname
+            : envPublicUrl;
+    }
+    if (homepage) {
+        homepage = homepage.endsWith('/') ? homepage : homepage + '/';
+        const validHomepagePathname = new URL(homepage, stubDomain).pathname;
+        return isEnvDevelopment
+            ? homepage.startsWith('.') ? '/' : validHomepagePathname
+            : homepage.startsWith('.') ? homepage : validHomepagePathname;
+    }
+    return '/';
+}
+
 // We use `PUBLIC_URL` environment variable or "homepage" field to infer
 // "public path" at which the app is served.
-// webpack needs to know it to put the right <script> hrefs into HTML even in
-// single-page apps that may serve index.html for nested URLs like /todos/42.
-// We can't use a relative path in HTML because we don't want to load something
-// like /todos/42/static/js/bundle.7289d.js. We have to know the root.
 const publicUrlOrPath = getPublicUrlOrPath(
     process.env.NODE_ENV === 'development',
     require(resolveApp('package.json')).homepage,

@@ -1,10 +1,20 @@
-//
-//  env.js
-//  tower-staff
-//
-//  Created by Jean-Pierre Höhmann on 2024-05-26.
-//  Copyright © 2024 valo.media GmbH. All rights reserved.
-//
+/*
+ * Copyright (c) 2024-2026 valo.media GmbH
+ * All rights reserved.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +31,8 @@ if (!NODE_ENV) {
 }
 
 // https://github.com/bkeepers/dotenv#what-other-env-files-can-i-use
-const dotenvFiles = [
+// Integration runs supply a complete environment without loading local credentials.
+const dotenvFiles = process.env.SKIP_DOTENV === 'true' ? [] : [
     `${paths.dotenv}.${NODE_ENV}.local`,
     // Don't include `.env.local` for `test` environment
     // since normally you expect tests to produce the same
@@ -41,7 +52,7 @@ const dotenvFiles = [
 //  * https://github.com/motdotla/dotenv-expand
 dotenvFiles.forEach(dotenvFile => {
     if (fs.existsSync(dotenvFile)) {
-        require('dotenv-expand')(
+        require('dotenv-expand').expand(
             require('dotenv').config({
                 path: dotenvFile,
             })

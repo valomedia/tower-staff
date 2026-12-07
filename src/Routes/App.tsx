@@ -1,36 +1,39 @@
+/*
+ * Copyright (c) 2023-2026 valo.media GmbH
+ * All rights reserved.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 //
 //  App.tsx
 //  tower-staff
 //
-//  Created by Jean-Pierre Höhmann on 2023-03-06.
 //
 
-import { createContext, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, Dispatch, SetStateAction, useCallback, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import './App.scss';
 import LaunchScreen from '../Components/LaunchScreen';
 import CallScreen from '../Components/CallScreen';
 import banner from '../Assets/banner.svg';
-import {
-    CallAgentProvider,
-    CallClientProvider,
-    createStatefulCallClient,
-    StatefulCallClient
-} from '@azure/communication-react';
+import { CallAgentProvider, CallClientProvider } from '@azure/communication-react';
 import UserToken from '../Models/UserToken';
-import { CallAgent } from '@azure/communication-calling';
-import { AzureCommunicationTokenCredential } from '@azure/communication-common';
 import CallOptionsDialog from '../Components/CallOptionsDialog';
-
-const disposeCallClient = async (client?: StatefulCallClient) => {
-    if (!client) { return; }
-
-    try {
-        await client.dispose();
-    } catch (error) {
-        console.error('Failed to dispose ACS calling stack.', error);
-    }
-};
+import useCallingStack from '../Hooks/useCallingStack';
+import useAssistanceBilling from '../Hooks/useAssistanceBilling';
+import BillingScreen from '../Components/BillingScreen';
 
 const App = () => {
 
@@ -46,103 +49,15 @@ const App = () => {
 
     const [isPresentingCallOptionsDialog, setIsPresentingCallOptionsDialog] = useState(true);
 
-    /**
-     * The stateful call client for the app.
-     */
-    const [callClient, setCallClient] = useState<StatefulCallClient|undefined>();
-
     const [userToken, setUserToken] = useState<UserToken|undefined>();
 
-    const [callAgent, setCallAgent] = useState<CallAgent|undefined>();
+    const {callClient, callAgent, isCallingStackReady, resetCallingStack} = useCallingStack(userToken);
+    const {isBillingPending, requestBilling, submitBillingChoice} = useAssistanceBilling();
 
-    const [isCallingStackReady, setIsCallingStackReady] = useState(false);
-
-    const callClientRef = useRef<StatefulCallClient>();
-
-    const callStackResetCounterRef = useRef(0);
-
-    const recreateCallingStack = useCallback(async (token: UserToken) => {
-        const resetCounter = ++callStackResetCounterRef.current;
-        const previousCallClient = callClientRef.current;
-
-        callClientRef.current = undefined;
-        setIsCallingStackReady(false);
-        setCallAgent(undefined);
-        setCallClient(undefined);
-
-        await disposeCallClient(previousCallClient);
-
-        const nextCallClient = createStatefulCallClient({userId: token.user});
-        callClientRef.current = nextCallClient;
-
-        try {
-            const deviceManager = await nextCallClient.getDeviceManager();
-            await deviceManager.askDevicePermission({audio: true, video: false});
-
-            const nextCallAgent
-                = await nextCallClient.createCallAgent(new AzureCommunicationTokenCredential(token.token));
-
-            if (resetCounter !== callStackResetCounterRef.current) {
-                await disposeCallClient(nextCallClient);
-                return;
-            }
-
-            setCallClient(nextCallClient);
-            setCallAgent(nextCallAgent);
-            setIsCallingStackReady(true);
-        } catch (error) {
-            console.error('Failed to initialize ACS calling stack.', error);
-
-            if (callClientRef.current === nextCallClient) {
-                callClientRef.current = undefined;
-            }
-
-            if (resetCounter === callStackResetCounterRef.current) {
-                setCallClient(undefined);
-                setCallAgent(undefined);
-                setIsCallingStackReady(false);
-            }
-
-            await disposeCallClient(nextCallClient);
-        }
-    }, []);
-
-    const resetCallingStack = useCallback(async () => {
-        if (!userToken) { return; }
-
-        await recreateCallingStack(userToken);
-    }, [recreateCallingStack, userToken]);
-
-    useEffect(
-        () => {
-            if (userToken) {
-                void recreateCallingStack(userToken);
-            } else {
-                const previousCallClient = callClientRef.current;
-
-                callStackResetCounterRef.current += 1;
-                callClientRef.current = undefined;
-                setIsCallingStackReady(false);
-                setCallAgent(undefined);
-                setCallClient(undefined);
-
-                void disposeCallClient(previousCallClient);
-            }
-        },
-        [recreateCallingStack, userToken]
-    );
-
-    useEffect(
-        () =>
-            () => {
-                const activeCallClient = callClientRef.current;
-
-                callStackResetCounterRef.current += 1;
-                callClientRef.current = undefined;
-                void disposeCallClient(activeCallClient);
-            },
-        []
-    );
+    const onCallEnded = useCallback((meeting?: string) => {
+        if (meeting) { requestBilling(meeting); }
+        setIsOnCall(false);
+    }, [requestBilling]);
 
     return (
         <div id='app'>
@@ -151,6 +66,8 @@ const App = () => {
                 setIsOnCall,
                 isRinging,
                 setIsRinging,
+                isBillingPending,
+                onCallEnded,
                 isPresentingCallOptionsDialog,
                 setIsPresentingCallOptionsDialog,
                 isCallingStackReady,
@@ -163,10 +80,11 @@ const App = () => {
                 </header>
                 <div>
                     <LaunchScreen></LaunchScreen>
+                    {isBillingPending && <BillingScreen onSubmit={submitBillingChoice}/>}
                     {callClient && callAgent &&
                         <CallClientProvider callClient={callClient}>
                             <CallAgentProvider callAgent={callAgent}>
-                                {isPresentingCallOptionsDialog &&
+                                {isPresentingCallOptionsDialog && !isBillingPending &&
                                     <CallOptionsDialog onClose={() => setIsPresentingCallOptionsDialog(false)}/>
                                 }
                                 <CallScreen/>
@@ -188,6 +106,8 @@ export const AppContext = createContext<{
     setIsOnCall: Dispatch<SetStateAction<boolean>>,
     isRinging: boolean,
     setIsRinging: Dispatch<SetStateAction<boolean>>,
+    isBillingPending: boolean,
+    onCallEnded: (meeting?: string) => void,
     isPresentingCallOptionsDialog: boolean,
     setIsPresentingCallOptionsDialog: Dispatch<SetStateAction<boolean>>,
     isCallingStackReady: boolean,
@@ -199,6 +119,8 @@ export const AppContext = createContext<{
     setIsOnCall: _ => {},
     isRinging: false,
     setIsRinging: _ => {},
+    isBillingPending: false,
+    onCallEnded: _ => {},
     isPresentingCallOptionsDialog: false,
     setIsPresentingCallOptionsDialog: _ => {},
     isCallingStackReady: false,
