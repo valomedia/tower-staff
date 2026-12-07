@@ -18,16 +18,18 @@
 
 import { act, ReactElement, ReactNode, useContext, useState } from 'react';
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Call, CallAgent, CallState, RemoteParticipant } from '@azure/communication-calling';
 import { StatefulCallClient, useCallAgent } from '@azure/communication-react';
 import * as TowerApi from '../Api/TowerApi';
 import useCallingStack from '../Hooks/useCallingStack';
 import App, { AppContext } from './App';
+import AdminScreen from './AdminScreen';
 
 // The legacy file transformer returns strings, which Jest 30 rejects.
 // Static assets are irrelevant to these lifecycle tests.
 jest.mock('./App.scss', () => ({}));
+jest.mock('./AdminScreen.scss', () => ({}));
 jest.mock('../Components/CallScreen.scss', () => ({}));
 jest.mock('../Components/BillingScreen.scss', () => ({}));
 jest.mock('../Assets/banner.svg', () => 'banner.svg');
@@ -151,7 +153,15 @@ function useTestCallingStack(): ReturnType<typeof useCallingStack> {
 }
 
 function render(ui: ReactElement) {
-    return renderComponent(ui, {wrapper: MemoryRouter});
+    return renderComponent(
+        <MemoryRouter>
+            <Routes>
+                <Route path='/' element={ui}>
+                    <Route path='admin' element={<AdminScreen/>}/>
+                </Route>
+            </Routes>
+        </MemoryRouter>
+    );
 }
 
 async function acceptCall(call: TestCall, backendMeeting = meeting) {
@@ -499,6 +509,39 @@ describe('App call completion and billing', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
         expect(endAssistance).toHaveBeenCalledTimes(1);
         expect(endAssistance).toHaveBeenCalledWith(meeting, true);
+    });
+
+    it.each(['disconnect', 'hangup rejection', 'hangup watchdog'])('shows billing instead of admin after %s', async reason => {
+        const call = createCall();
+        const hangUp = deferred<void>();
+        call.hangUp.mockReturnValue(hangUp.promise);
+        render(<App/>);
+        await acceptCall(call);
+        fireEvent.click(document.querySelector('#call-screen #admin-button')!);
+        expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
+        if (reason !== 'disconnect') {
+            act(() => { call.emit('remoteParticipantsUpdated', participantRemoval); });
+        }
+
+        if (reason === 'disconnect') {
+            changeCallState(call, 'Disconnected');
+        } else if (reason === 'hangup rejection') {
+            await act(async () => { hangUp.reject(new Error('ACS hangup failed')); });
+        } else {
+            await advanceTime(10_000);
+        }
+
+        expect(screen.queryByRole('heading', {name: 'Admin'})).not.toBeInTheDocument();
+        expect(billingHeading()).toBeVisible();
+        expect(billingHeading()).toHaveFocus();
+        expect(endAssistance).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', {name: 'Anruf abrechnen'}));
+        expect(endAssistance).toHaveBeenCalledTimes(1);
+        expect(endAssistance).toHaveBeenCalledWith(meeting, false);
+        expectNoBilling();
+        expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
+        await advanceTime(60_000);
+        expect(endAssistance).toHaveBeenCalledTimes(1);
     });
 
     it('finalizes at the watchdog without resetting if the SDK disconnected but omitted its event', async () => {

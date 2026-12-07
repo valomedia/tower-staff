@@ -91,7 +91,8 @@ const App = () => {
                             </CallAgentProvider>
                         </CallClientProvider>
                     }
-                    <Outlet/>
+                    {/* Billing takes priority even when the call ends on the admin route. */}
+                    {!isBillingPending && <Outlet/>}
                 </div>
             </AppContext.Provider>
         </div>
