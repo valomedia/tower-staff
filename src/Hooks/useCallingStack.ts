@@ -87,10 +87,18 @@ export default function useCallingStack(userToken?: UserToken): {
 
         try {
             const deviceManager = await nextCallClient.getDeviceManager();
-            await deviceManager.askDevicePermission({audio: true, video: false});
-
             const nextCallAgent
                 = await nextCallClient.createCallAgent(new AzureCommunicationTokenCredential(token.token));
+
+            if (resetCounter !== callStackResetCounterRef.current) {
+                await disposeCallClient(nextCallClient);
+                return;
+            }
+
+            // Authenticate before starting microphone streams.
+            // ACS can leave device enumeration running after permission resolves;
+            // disposing immediately on an invalid token would race that work.
+            await deviceManager.askDevicePermission({audio: true, video: false});
 
             if (resetCounter !== callStackResetCounterRef.current) {
                 await disposeCallClient(nextCallClient);
