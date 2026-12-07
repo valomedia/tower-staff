@@ -511,13 +511,40 @@ describe('App call completion and billing', () => {
         expect(endAssistance).toHaveBeenCalledWith(meeting, true);
     });
 
+    it('hides call controls and options on admin without replacing the call', async () => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        const provider = screen.getByTestId('call-provider');
+        const listeners = call.listenersFor('stateChanged');
+        const adminButton = screen.getByRole('button', {name: 'Admin'});
+        fireEvent.click(adminButton);
+
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        expect(document.getElementById('calling-workflow')).toHaveAttribute('hidden');
+        expect(document.getElementById('calling-workflow')).toHaveAttribute('inert');
+        expect(screen.getByTestId('call-options')).not.toBeVisible();
+        expect(screen.queryByRole('button', {name: 'Auflegen'})).not.toBeInTheDocument();
+        expect(screen.getByTestId('call-provider')).toBe(provider);
+
+        fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+        expect(screen.getByRole('button', {name: 'Auflegen'})).toBeVisible();
+        expect(adminButton).toHaveFocus();
+        expect(screen.getByTestId('call-provider')).toBe(provider);
+        expect(call.listenersFor('stateChanged')).toEqual(listeners);
+        expect(beginAssistance).toHaveBeenCalledTimes(1);
+        expect(join).toHaveBeenCalledTimes(1);
+        expect(call.hangUp).not.toHaveBeenCalled();
+        expect(resetCallingStack).not.toHaveBeenCalled();
+    });
+
     it.each(['disconnect', 'hangup rejection', 'hangup watchdog'])('shows billing instead of admin after %s', async reason => {
         const call = createCall();
         const hangUp = deferred<void>();
         call.hangUp.mockReturnValue(hangUp.promise);
         render(<App/>);
         await acceptCall(call);
-        fireEvent.click(document.querySelector('#call-screen #admin-button')!);
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
         expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
         if (reason !== 'disconnect') {
             act(() => { call.emit('remoteParticipantsUpdated', participantRemoval); });
@@ -540,6 +567,7 @@ describe('App call completion and billing', () => {
         expect(endAssistance).toHaveBeenCalledWith(meeting, false);
         expectNoBilling();
         expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
         await advanceTime(60_000);
         expect(endAssistance).toHaveBeenCalledTimes(1);
     });

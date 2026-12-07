@@ -5,7 +5,7 @@
 //  Created by Arne Engelland on 2026-04-01.
 //
 
-import { useContext } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPhone } from '@fortawesome/free-solid-svg-icons';
@@ -23,6 +23,9 @@ export default function AdminScreen() {
      * Shared ringing state used to surface an incoming-call shortcut while the admin panel is open.
      */
     const { isRinging } = useContext(AppContext);
+    const headingRef = useRef<HTMLHeadingElement>(null);
+
+    useEffect(() => headingRef.current?.focus(), []);
 
     return (
         <div id='admin-screen' className='screen'>
@@ -30,7 +33,7 @@ export default function AdminScreen() {
                 <div className='admin-screen-header'>
                     <div>
                         <p className='eyebrow'>Admin</p>
-                        <h1>Admin</h1>
+                        <h1 ref={headingRef} tabIndex={-1}>Admin</h1>
                     </div>
                     <Link to='/' className='back-link'>
                         <FontAwesomeIcon icon={faArrowLeft}/>

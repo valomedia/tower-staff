@@ -46,8 +46,9 @@ export default function AdminButton(props: AdminButtonProps) {
 
     return (
         <button
-            id='admin-button'
-            className={isPresentingAdmin ? 'active' : 'inactive'}
+            className={`admin-button ${isPresentingAdmin ? 'active' : 'inactive'}`}
+            aria-label='Admin'
+            aria-pressed={isPresentingAdmin}
             onClick={toggleAdmin}
             disabled={props.disabled}
         >

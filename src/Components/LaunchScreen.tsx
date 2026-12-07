@@ -61,7 +61,9 @@ export default function LaunchScreen() {
     const wasBillingPendingRef = useRef(isBillingPending);
 
     useEffect(() => {
-        if (wasBillingPendingRef.current && !isBillingPending) { headingRef.current?.focus(); }
+        if (wasBillingPendingRef.current && !isBillingPending && !headingRef.current?.closest('[hidden]')) {
+            headingRef.current?.focus();
+        }
         wasBillingPendingRef.current = isBillingPending;
     }, [isBillingPending]);
 
