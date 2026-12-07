@@ -27,3 +27,7 @@
 // expect(element).toHaveTextContent(/react/i)
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
+import { TextEncoder } from 'util';
+
+// React Router uses the Encoding API, which JSDOM does not provide.
+Object.assign(globalThis, {TextEncoder});

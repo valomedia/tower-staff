@@ -26,6 +26,10 @@
 
 #app {
 
+  #calling-workflow[hidden] {
+    display: none;
+  }
+
   header > img {
     height: 100%;
   }

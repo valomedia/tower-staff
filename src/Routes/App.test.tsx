@@ -16,23 +16,33 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { act, ReactNode, useContext, useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, ReactElement, ReactNode, useContext, useState } from 'react';
+import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { Call, CallAgent, CallState, RemoteParticipant } from '@azure/communication-calling';
 import { StatefulCallClient, useCallAgent } from '@azure/communication-react';
 import * as TowerApi from '../Api/TowerApi';
 import useCallingStack from '../Hooks/useCallingStack';
+import LaunchScreen from '../Components/LaunchScreen';
 import App, { AppContext } from './App';
+import AdminScreen from './AdminScreen';
 
 // The legacy file transformer returns strings, which Jest 30 rejects.
 // Static assets are irrelevant to these lifecycle tests.
 jest.mock('./App.scss', () => ({}));
+jest.mock('./AdminScreen.scss', () => ({}));
 jest.mock('../Components/CallScreen.scss', () => ({}));
 jest.mock('../Components/BillingScreen.scss', () => ({}));
+jest.mock('../Components/CallOptionsDialog.scss', () => ({}));
+jest.mock('../Components/LaunchScreen.scss', () => ({}));
 jest.mock('../Assets/banner.svg', () => 'banner.svg');
+jest.mock('../Assets/logo-animated.svg', () => 'logo.svg');
+jest.mock('../Assets/video-chat-calling.m4a', () => 'ringtone.m4a');
 jest.mock('../Api/TowerApi', () => ({
     beginAssistance: jest.fn(),
-    endAssistance: jest.fn()
+    endAssistance: jest.fn(),
+    assistanceToken: jest.fn(),
+    offerAssistance: jest.fn()
 }));
 jest.mock('../Hooks/useCallingStack', () => ({__esModule: true, default: jest.fn()}));
 jest.mock('@azure/communication-calling', () => ({
@@ -53,11 +63,9 @@ jest.mock('@azure/communication-react', () => ({
 }), {virtual: true}); // ACS exposes only main/module export conditions, which Jest does not resolve.
 jest.mock('../Components/MapComponent', () => ({__esModule: true, default: () => null}));
 jest.mock('../Components/ProfileComponent', () => ({__esModule: true, default: () => null}));
-jest.mock('../Components/CallOptionsDialog', () => ({
-    __esModule: true,
-    default: () => <div data-testid='call-options'>Call options</div>
-}));
-jest.mock('../Components/LaunchScreen', () => ({__esModule: true, default: () => <MockLaunchControl/>}));
+jest.mock('../Components/MicrophoneSelectionDropdown', () => ({__esModule: true, default: () => null}));
+jest.mock('../Components/SpeakerSelectionDropdown', () => ({__esModule: true, default: () => null}));
+jest.mock('../Components/LaunchScreen', () => ({__esModule: true, default: jest.fn()}));
 
 // Launch polling has separate tests; this control only starts App's real call flow.
 function MockLaunchControl() {
@@ -149,6 +157,27 @@ function useTestCallingStack(): ReturnType<typeof useCallingStack> {
     };
 }
 
+function HistoryControls() {
+    const navigate = useNavigate();
+    return <>
+        <button onClick={() => navigate(-1)}>History back</button>
+        <button onClick={() => navigate(1)}>History forward</button>
+    </>;
+}
+
+function render(ui: ReactElement) {
+    return renderComponent(
+        <MemoryRouter>
+            <HistoryControls/>
+            <Routes>
+                <Route path='/' element={ui}>
+                    <Route path='admin' element={<AdminScreen/>}/>
+                </Route>
+            </Routes>
+        </MemoryRouter>
+    );
+}
+
 async function acceptCall(call: TestCall, backendMeeting = meeting) {
     beginAssistance.mockResolvedValueOnce({meeting: backendMeeting, assistanceRequest});
     join.mockReturnValueOnce(call);
@@ -189,6 +218,7 @@ describe('App call completion and billing', () => {
         resetCompleted = deferred<void>();
         resetCallingStack.mockReturnValue(resetCompleted.promise);
         callingStack.mockImplementation(useTestCallingStack);
+        (LaunchScreen as jest.MockedFunction<typeof LaunchScreen>).mockImplementation(() => <MockLaunchControl/>);
         callAgentHook.mockReturnValue(callAgent);
         endAssistance.mockResolvedValue(undefined);
     });
@@ -222,7 +252,7 @@ describe('App call completion and billing', () => {
         expect(billingHeading()).toHaveFocus();
         expect(billingHeading().closest('[data-testid$="provider"]')).toBeNull();
         expect(document.getElementById('call-screen')).not.toBeVisible();
-        expect(screen.queryByTestId('call-options')).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Anrufoptionen'})).not.toBeInTheDocument();
         expect(endAssistance).not.toHaveBeenCalled();
         expect(resetCallingStack).not.toHaveBeenCalled();
 
@@ -322,7 +352,7 @@ describe('App call completion and billing', () => {
 
         expect(screen.getByTestId('call-provider')).not.toBe(originalCallProvider);
         expect(billingHeading()).toBe(heading);
-        expect(screen.queryByTestId('call-options')).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Anrufoptionen'})).not.toBeInTheDocument();
         expect(beginAssistance).toHaveBeenCalledTimes(1);
         await advanceTime(39_999);
         expect(endAssistance).not.toHaveBeenCalled();
@@ -494,6 +524,167 @@ describe('App call completion and billing', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
         expect(endAssistance).toHaveBeenCalledTimes(1);
         expect(endAssistance).toHaveBeenCalledWith(meeting, true);
+    });
+
+    it('hides call controls and options on admin without replacing the call', async () => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        const provider = screen.getByTestId('call-provider');
+        const listeners = call.listenersFor('stateChanged');
+        const adminButton = screen.getByRole('button', {name: 'Admin'});
+        fireEvent.click(adminButton);
+
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        expect(document.getElementById('calling-workflow')).toHaveAttribute('hidden');
+        expect(document.getElementById('calling-workflow')).toHaveAttribute('inert');
+        expect(document.getElementById('call-options-dialog')).not.toBeVisible();
+        expect(screen.queryByRole('button', {name: 'Auflegen'})).not.toBeInTheDocument();
+        expect(screen.getByTestId('call-provider')).toBe(provider);
+
+        fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+        expect(screen.getByRole('button', {name: 'Auflegen'})).toBeVisible();
+        expect(screen.getByRole('button', {name: /Fertig/})).toHaveFocus();
+        fireEvent.click(screen.getByRole('button', {name: /Fertig/}));
+        fireEvent.click(adminButton);
+        fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+        expect(adminButton).toHaveFocus();
+        expect(screen.getByTestId('call-provider')).toBe(provider);
+        expect(call.listenersFor('stateChanged')).toEqual(listeners);
+        expect(beginAssistance).toHaveBeenCalledTimes(1);
+        expect(join).toHaveBeenCalledTimes(1);
+        expect(call.hangUp).not.toHaveBeenCalled();
+        expect(resetCallingStack).not.toHaveBeenCalled();
+    });
+
+    it('shares ringing with admin and resumes polling without stealing focus after billing', async () => {
+        (LaunchScreen as jest.MockedFunction<typeof LaunchScreen>).mockImplementation(
+            jest.requireActual('../Components/LaunchScreen').default
+        );
+        const assistanceToken = TowerApi.assistanceToken as jest.MockedFunction<typeof TowerApi.assistanceToken>;
+        const offerAssistance = TowerApi.offerAssistance as jest.MockedFunction<typeof TowerApi.offerAssistance>;
+        assistanceToken.mockResolvedValue({userToken: {
+            user: {communicationUserId: 'assistant', username: 'Assistant'},
+            token: 'test-token',
+            expiresOn: new Date(Date.now() + 86_400_000)
+        }});
+        offerAssistance.mockResolvedValue({assistanceRequest});
+        jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+        jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+        const call = createCall();
+        beginAssistance.mockResolvedValueOnce({meeting, assistanceRequest});
+        join.mockReturnValueOnce(call);
+        render(<App/>);
+        await act(async () => {});
+        await advanceTime(2_000);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Anfrage annehmen/}));
+        });
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        changeCallState(call, 'Disconnected');
+        await advanceTime(20_000);
+        expect(offerAssistance).toHaveBeenCalledTimes(1);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('audio')?.muted).toBe(true);
+        fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
+
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        await advanceTime(2_000);
+        expect(screen.getByRole('status')).toHaveTextContent('Eingehender Anruf');
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        expect(offerAssistance).toHaveBeenCalledTimes(2);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+        expect(endAssistance).toHaveBeenCalledWith(meeting, true);
+    });
+
+    it('preserves the active call across browser back and forward', async () => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        const clientProvider = screen.getByTestId('call-client-provider');
+        const agentProvider = screen.getByTestId('call-agent-provider');
+        const provider = screen.getByTestId('call-provider');
+        const listeners = call.listenersFor('stateChanged');
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        fireEvent.click(screen.getByRole('button', {name: 'History back'}));
+        expect(screen.getByRole('button', {name: 'Auflegen'})).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', {name: 'History forward'}));
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+
+        expect(screen.getByTestId('call-client-provider')).toBe(clientProvider);
+        expect(screen.getByTestId('call-agent-provider')).toBe(agentProvider);
+        expect(screen.getByTestId('call-provider')).toBe(provider);
+        expect(call.listenersFor('stateChanged')).toEqual(listeners);
+        expect(beginAssistance).toHaveBeenCalledTimes(1);
+        expect(join).toHaveBeenCalledTimes(1);
+        expect(call.hangUp).not.toHaveBeenCalled();
+        expect(resetCallingStack).not.toHaveBeenCalled();
+        expect(endAssistance).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', {name: 'Auflegen'})).toBeEnabled();
+    });
+
+    it('keeps billing visible and preserves its deadline across admin history navigation', async () => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        changeCallState(call, 'Disconnected');
+        const heading = billingHeading();
+        await advanceTime(20_000);
+        fireEvent.click(screen.getByRole('button', {name: 'History back'}));
+        fireEvent.click(screen.getByRole('button', {name: 'History forward'}));
+
+        expect(billingHeading()).toBe(heading);
+        expect(heading).toBeVisible();
+        expect(heading).toHaveFocus();
+        expect(screen.queryByRole('heading', {name: 'Admin'})).not.toBeInTheDocument();
+        await advanceTime(39_999);
+        expect(endAssistance).not.toHaveBeenCalled();
+        await advanceTime(1);
+        expect(endAssistance).toHaveBeenCalledTimes(1);
+        expect(endAssistance).toHaveBeenCalledWith(meeting, true);
+        expectNoBilling();
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        await advanceTime(60_000);
+        expect(endAssistance).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['disconnect', 'hangup rejection', 'hangup watchdog'])('shows billing instead of admin after %s', async reason => {
+        const call = createCall();
+        const hangUp = deferred<void>();
+        call.hangUp.mockReturnValue(hangUp.promise);
+        render(<App/>);
+        await acceptCall(call);
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
+        if (reason !== 'disconnect') {
+            act(() => { call.emit('remoteParticipantsUpdated', participantRemoval); });
+        }
+
+        if (reason === 'disconnect') {
+            changeCallState(call, 'Disconnected');
+        } else if (reason === 'hangup rejection') {
+            await act(async () => { hangUp.reject(new Error('ACS hangup failed')); });
+        } else {
+            await advanceTime(10_000);
+        }
+
+        expect(screen.queryByRole('heading', {name: 'Admin'})).not.toBeInTheDocument();
+        expect(billingHeading()).toBeVisible();
+        expect(billingHeading()).toHaveFocus();
+        expect(endAssistance).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', {name: 'Anruf abrechnen'}));
+        expect(endAssistance).toHaveBeenCalledTimes(1);
+        expect(endAssistance).toHaveBeenCalledWith(meeting, false);
+        expectNoBilling();
+        expect(screen.getByRole('heading', {name: 'Admin'})).toBeVisible();
+        expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
+        await advanceTime(60_000);
+        expect(endAssistance).toHaveBeenCalledTimes(1);
     });
 
     it('finalizes at the watchdog without resetting if the SDK disconnected but omitted its event', async () => {

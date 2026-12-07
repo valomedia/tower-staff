@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { act, ComponentProps } from 'react';
+import { act, ComponentProps, useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as TowerApi from '../Api/TowerApi';
 import { AppContext } from '../Routes/App';
@@ -41,6 +42,8 @@ function context(overrides: Partial<ContextValue> = {}): ContextValue {
     return {
         isOnCall: false,
         setIsOnCall: jest.fn(),
+        isRinging: false,
+        setIsRinging: jest.fn(),
         isBillingPending: false,
         onCallEnded: jest.fn(),
         isPresentingCallOptionsDialog: false,
@@ -57,8 +60,17 @@ function context(overrides: Partial<ContextValue> = {}): ContextValue {
     };
 }
 
+function LaunchHarness({value}: {value: ContextValue}) {
+    const [isRinging, setIsRinging] = useState(value.isRinging);
+    return (
+        <AppContext.Provider value={{...value, isRinging, setIsRinging}}>
+            <LaunchScreen/>
+        </AppContext.Provider>
+    );
+}
+
 function launch(value: ContextValue): JSX.Element {
-    return <AppContext.Provider value={value}><LaunchScreen/></AppContext.Provider>;
+    return <MemoryRouter><LaunchHarness value={value}/></MemoryRouter>;
 }
 
 async function advanceTime(milliseconds: number): Promise<void> {

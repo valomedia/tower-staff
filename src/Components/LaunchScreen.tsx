@@ -24,13 +24,14 @@
 //
 
 import { MutableRefObject, useContext, useEffect, useRef, useState } from 'react';
-import logoAnimated from '../Assets/logo-animated.svg';
-import videoChatCalling from '../Assets/video-chat-calling.m4a';
-import './LaunchScreen.scss';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBell, faGear, faPhone } from '@fortawesome/free-solid-svg-icons';
 import * as TowerApi from '../Api/TowerApi';
+import logoAnimated from '../Assets/logo-animated.svg';
+import videoChatCalling from '../Assets/video-chat-calling.m4a';
+import './LaunchScreen.scss';
 import { AppContext } from '../Routes/App';
+import AdminButton from './AdminButton';
 
 const ASSISTANCE_SESSION_MAXIMUM_DURATION_MS = 7_200_000;
 
@@ -45,6 +46,8 @@ export default function LaunchScreen() {
     const {
         isOnCall,
         setIsOnCall,
+        isRinging,
+        setIsRinging,
         isBillingPending,
         isPresentingCallOptionsDialog,
         setIsPresentingCallOptionsDialog,
@@ -58,7 +61,9 @@ export default function LaunchScreen() {
     const wasBillingPendingRef = useRef(isBillingPending);
 
     useEffect(() => {
-        if (wasBillingPendingRef.current && !isBillingPending) { headingRef.current?.focus(); }
+        if (wasBillingPendingRef.current && !isBillingPending && !headingRef.current?.closest('[hidden]')) {
+            headingRef.current?.focus();
+        }
         wasBillingPendingRef.current = isBillingPending;
     }, [isBillingPending]);
 
@@ -66,14 +71,6 @@ export default function LaunchScreen() {
      * Whether a connection with the backend has been established.
      */
     const [hasBackend, setHasBackend] = useState(false);
-
-    /*
-     * Whether there is a user waiting for an assistant to pick up.
-     *
-     * This will become true when the app is connected, and there is a user waiting for assistance or currently
-     * receiving assistance.
-     */
-    const [isRinging,setIsRinging] = useState(false);
 
     /*
      * Whether the ringtone is enabled.
@@ -157,7 +154,7 @@ export default function LaunchScreen() {
             cancelled = true;
             window.clearInterval(intervalId);
         };
-    }, [hasBackend, isBusy]);
+    }, [hasBackend, isBusy, setIsRinging]);
 
     // Trigger ringtone.
     useEffect(
@@ -224,6 +221,7 @@ export default function LaunchScreen() {
                 </nav>
             </main>
             <footer>
+                <AdminButton/>
                 <button
                     id='call-options-button'
                     disabled={!hasBackend}

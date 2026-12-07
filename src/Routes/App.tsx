@@ -22,7 +22,8 @@
 //
 //
 
-import { Context, createContext, Dispatch, SetStateAction, useCallback, useState } from 'react';
+import { createContext, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
+import { Outlet, useMatch } from 'react-router-dom';
 import './App.scss';
 import LaunchScreen from '../Components/LaunchScreen';
 import CallScreen from '../Components/CallScreen';
@@ -41,12 +42,30 @@ const App = () => {
      */
     const [isOnCall, setIsOnCall] = useState(false);
 
+    /**
+     * Whether an incoming call is ringing.
+     */
+    const [isRinging, setIsRinging] = useState(false);
+
     const [isPresentingCallOptionsDialog, setIsPresentingCallOptionsDialog] = useState(true);
 
     const [userToken, setUserToken] = useState<UserToken|undefined>();
 
     const {callClient, callAgent, isCallingStackReady, resetCallingStack} = useCallingStack(userToken);
     const {isBillingPending, requestBilling, submitBillingChoice} = useAssistanceBilling();
+    const isAdminRoute = !!useMatch('/admin');
+    const workflowRef = useRef<HTMLDivElement>(null);
+    const wasAdminRouteRef = useRef(isAdminRoute);
+
+    useEffect(() => {
+        if (wasAdminRouteRef.current && !isAdminRoute && !isBillingPending) {
+            const workflow = workflowRef.current;
+            const target = workflow?.querySelector<HTMLButtonElement>('#call-options-dialog button')
+                ?? workflow?.querySelector<HTMLButtonElement>('.screen:not([hidden]) .admin-button');
+            target?.focus();
+        }
+        wasAdminRouteRef.current = isAdminRoute;
+    }, [isAdminRoute, isBillingPending]);
 
     const onCallEnded = useCallback((meeting?: string) => {
         if (meeting) { requestBilling(meeting); }
@@ -58,6 +77,8 @@ const App = () => {
             <AppContext.Provider value={{
                 isOnCall,
                 setIsOnCall,
+                isRinging,
+                setIsRinging,
                 isBillingPending,
                 onCallEnded,
                 isPresentingCallOptionsDialog,
@@ -71,18 +92,23 @@ const App = () => {
                     <img src={banner} alt='tower'/>
                 </header>
                 <div>
-                    <LaunchScreen></LaunchScreen>
+                    {/* Hide controls without unmounting polling or the active calling stack. */}
+                    <div id='calling-workflow' ref={workflowRef} hidden={isAdminRoute} inert={isAdminRoute ? '' : undefined}>
+                        <LaunchScreen/>
+                        {callClient && callAgent &&
+                            <CallClientProvider callClient={callClient}>
+                                <CallAgentProvider callAgent={callAgent}>
+                                    {isPresentingCallOptionsDialog && !isBillingPending &&
+                                        <CallOptionsDialog onClose={() => setIsPresentingCallOptionsDialog(false)}/>
+                                    }
+                                    <CallScreen/>
+                                </CallAgentProvider>
+                            </CallClientProvider>
+                        }
+                    </div>
                     {isBillingPending && <BillingScreen onSubmit={submitBillingChoice}/>}
-                    {callClient && callAgent &&
-                        <CallClientProvider callClient={callClient}>
-                            <CallAgentProvider callAgent={callAgent}>
-                                {isPresentingCallOptionsDialog && !isBillingPending &&
-                                    <CallOptionsDialog onClose={() => setIsPresentingCallOptionsDialog(false)}/>
-                                }
-                                <CallScreen/>
-                            </CallAgentProvider>
-                        </CallClientProvider>
-                    }
+                    {/* Billing takes priority even when the call ends on the admin route. */}
+                    {!isBillingPending && <Outlet/>}
                 </div>
             </AppContext.Provider>
         </div>
@@ -92,9 +118,11 @@ const App = () => {
 /**
  * Context with app-wide state.
  */
-export const AppContext: Context<{
+export const AppContext = createContext<{
     isOnCall: boolean,
     setIsOnCall: Dispatch<SetStateAction<boolean>>,
+    isRinging: boolean,
+    setIsRinging: Dispatch<SetStateAction<boolean>>,
     isBillingPending: boolean,
     onCallEnded: (meeting?: string) => void,
     isPresentingCallOptionsDialog: boolean,
@@ -103,14 +131,17 @@ export const AppContext: Context<{
     userToken?: UserToken,
     setUserToken: Dispatch<SetStateAction<UserToken|undefined>>,
     resetCallingStack: () => Promise<void>
-}> = createContext({
-    isOnCall: false as boolean,
+}>({
+    isOnCall: false,
     setIsOnCall: _ => {},
-    isBillingPending: false as boolean,
+    isRinging: false,
+    setIsRinging: _ => {},
+    isBillingPending: false,
     onCallEnded: _ => {},
-    isPresentingCallOptionsDialog: false as boolean,
+    isPresentingCallOptionsDialog: false,
     setIsPresentingCallOptionsDialog: _ => {},
-    isCallingStackReady: false as boolean,
+    isCallingStackReady: false,
+    userToken: undefined,
     setUserToken: _ => {},
     resetCallingStack: async () => {}
 });
