@@ -3,6 +3,7 @@
 //  tower-staff
 //
 //  Created by Jean-Pierre Höhmann on 2023-03-06.
+//  Copyright © 2026 valo.media GmbH. All rights reserved.
 //
 
 import { Context, createContext, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import UserToken from '../Models/UserToken';
 import { CallAgent } from '@azure/communication-calling';
 import { AzureCommunicationTokenCredential } from '@azure/communication-common';
 import CallOptionsDialog from '../Components/CallOptionsDialog';
+import { CallEndReason } from '../Models/CallEndReason';
 
 const disposeCallClient = async (client?: StatefulCallClient) => {
     if (!client) { return; }
@@ -37,6 +39,8 @@ const App = () => {
      * Whether a call is ongoing.
      */
     const [isOnCall, setIsOnCall] = useState(false);
+
+    const [callEndReason, setCallEndReason] = useState<CallEndReason>();
 
     const [isPresentingCallOptionsDialog, setIsPresentingCallOptionsDialog] = useState(true);
 
@@ -143,6 +147,8 @@ const App = () => {
             <AppContext.Provider value={{
                 isOnCall,
                 setIsOnCall,
+                callEndReason,
+                setCallEndReason,
                 isPresentingCallOptionsDialog,
                 setIsPresentingCallOptionsDialog,
                 isCallingStackReady,
@@ -177,6 +183,8 @@ const App = () => {
 export const AppContext: Context<{
     isOnCall: boolean,
     setIsOnCall: Dispatch<SetStateAction<boolean>>,
+    callEndReason?: CallEndReason,
+    setCallEndReason: Dispatch<SetStateAction<CallEndReason|undefined>>,
     isPresentingCallOptionsDialog: boolean,
     setIsPresentingCallOptionsDialog: Dispatch<SetStateAction<boolean>>,
     isCallingStackReady: boolean,
@@ -186,6 +194,7 @@ export const AppContext: Context<{
 }> = createContext({
     isOnCall: false as boolean,
     setIsOnCall: _ => {},
+    setCallEndReason: _ => {},
     isPresentingCallOptionsDialog: false as boolean,
     setIsPresentingCallOptionsDialog: _ => {},
     isCallingStackReady: false as boolean,

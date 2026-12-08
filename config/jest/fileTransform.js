@@ -3,7 +3,7 @@
 //  tower-staff
 //
 //  Created by Jean-Pierre Höhmann on 2024-05-26.
-//  Copyright © 2024 valo.media GmbH. All rights reserved.
+//  Copyright © 2024-2026 valo.media GmbH. All rights reserved.
 //
 
 const path = require('path');
@@ -16,7 +16,7 @@ const camelcase = require('camelcase');
  *
  * See also: http://facebook.github.io/jest/docs/en/webpack.html.
  *
- * @type {{process(any, string): string}}
+ * @type {{process(any, string): {code: string}}}
  */
 module.exports = {
     process(_, filename) {
@@ -29,7 +29,7 @@ module.exports = {
                 pascalCase: true,
             });
             const componentName = `Svg${pascalCaseFilename}`;
-            return `
+            return {code: `
                 const React = require('react');
                 module.exports = {
                     __esModule: true,
@@ -49,9 +49,9 @@ module.exports = {
                             )
                         };
                     }),
-                };`;
+                };`};
         }
 
-        return `module.exports = ${assetFilename};`;
+        return {code: `module.exports = ${assetFilename};`};
     },
 };

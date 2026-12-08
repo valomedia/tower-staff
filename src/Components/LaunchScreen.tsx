@@ -3,7 +3,7 @@
 //  tower-staff
 //
 //  Created by Jean-Pierre Höhmann on 2023-04-25.
-//
+//  Copyright © 2026 valo.media GmbH. All rights reserved.
 //
 
 import { MutableRefObject, useContext, useEffect, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBell, faGear, faPhone } from '@fortawesome/free-solid-svg-icons';
 import * as TowerApi from '../Api/TowerApi';
 import { AppContext } from '../Routes/App';
+import CallEndNotification from './CallEndNotification';
 
 const ASSISTANCE_SESSION_MAXIMUM_DURATION_MS = 7_200_000;
 
@@ -28,6 +29,8 @@ export default function LaunchScreen() {
     const {
         isOnCall,
         setIsOnCall,
+        callEndReason,
+        setCallEndReason,
         isPresentingCallOptionsDialog,
         setIsPresentingCallOptionsDialog,
         isCallingStackReady,
@@ -67,6 +70,7 @@ export default function LaunchScreen() {
      * Join call.
      */
     const handleAccept = () => {
+        setCallEndReason(undefined);
         setIsOnCall(true);
     };
 
@@ -162,6 +166,7 @@ export default function LaunchScreen() {
                     Anfrage annehmen
                 </button>
                 <audio src={videoChatCalling} ref={audioRef} muted={isOnCall} loop></audio>
+                <CallEndNotification reason={callEndReason}/>
             </main>
             <footer>
                 <button
