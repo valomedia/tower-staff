@@ -23,6 +23,12 @@
 //
 //
 
+/** The bundled URL of an MP3 sound effect. */
+declare module '*.mp3' {
+    const src: string;
+    export default src;
+}
+
 declare module "*.m4a" {
     const src: string;
 
