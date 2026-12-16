@@ -407,7 +407,7 @@ function formatMessage(message) {
             if ('message' in m) lines = m['message'].split('\n');
         });
     }
-    lines = lines.filter(line => !/Module [A-z ]+\(from/.test(line));
+    lines = lines.filter(line => !/Module [A-Z[]^_`a-z]+\(from/.test(line));
     lines = lines.map(line => {
         const parsingError = /Line (\d+):(?:(\d+):)?\s*Parsing error: (.+)$/.exec(line);
         if (!parsingError) return line;
