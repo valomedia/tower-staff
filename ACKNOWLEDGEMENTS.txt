@@ -20,3 +20,9 @@ The following files in this project are based on react-dev-utils:
   scripts/utils.js
 
 --------------------------------------------------------------------------------
+
+Sound Effects by UNIVERSFIELD from Pixabay are covered under the Pixabay Content License
+https://pixabay.com/service/terms/
+
+/src/Assets/call-end-tone.mp3
+/src/Assets/call-error-tone.mp3
