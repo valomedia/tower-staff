@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { assistanceToken, beginAssistance, createImageDownloadUrl, endAssistance } from './TowerApi';
+import { assistanceToken, beginAssistance, createImageDownloadUrl, createVouchers, endAssistance, index } from './TowerApi';
 
 describe('TowerApi', () => {
     const fetchMock = jest.fn();
@@ -123,6 +123,53 @@ describe('TowerApi', () => {
         fetchMock.mockResolvedValue({ok: false, statusText: 'Not Found'});
 
         await expect(endAssistance('backend-meeting', true)).rejects.toThrow('Not Found');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads configured voucher types without reviving their names', async () => {
+        const voucherTypes = [
+            {name: 'MINI', minutes: 20, validityDays: 30},
+            {name: 'https://example.com', minutes: 50, validityDays: 60},
+            {name: '2026-01-01T00:00:00.000Z', minutes: 100, validityDays: 90}
+        ];
+        fetchMock.mockResolvedValue({ok: true, text: async () => JSON.stringify({voucherTypes})});
+
+        await expect(index()).resolves.toEqual({voucherTypes});
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://tower.example/',
+            expect.objectContaining({method: 'GET', credentials: 'include'})
+        );
+    });
+
+    it('creates vouchers with the exact selected terms and quantity', async () => {
+        const type = {name: 'BASIC', minutes: 50, validityDays: 30};
+        const codes = ['ABCD-2345', 'EFGH-6789'];
+        const expiresOn = '2030-12-01T12:34:56.000Z';
+        fetchMock.mockResolvedValue({ok: true, text: async () => JSON.stringify({codes, expiresOn})});
+
+        await expect(createVouchers(type, 2)).resolves.toEqual({codes, expiresOn: new Date(expiresOn)});
+        expect(fetchMock).toHaveBeenCalledWith(
+            'https://tower.example/createVouchers',
+            {
+                method: 'POST',
+                credentials: 'include',
+                headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
+                body: JSON.stringify({quantity: 2, ...type})
+            }
+        );
+    });
+
+    it.each(['Bad Request', 'Unauthorized', 'Internal Server Error'])('does not retry voucher creation after %s', async statusText => {
+        fetchMock.mockResolvedValue({ok: false, statusText});
+
+        await expect(createVouchers({name: 'MINI', minutes: 20, validityDays: 30}, 1)).rejects.toThrow(statusText);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry voucher creation after a network failure', async () => {
+        fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+        await expect(createVouchers({name: 'MINI', minutes: 20, validityDays: 30}, 1)).rejects.toThrow('Failed to fetch');
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 

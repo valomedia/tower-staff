@@ -34,6 +34,7 @@ import CallOptionsDialog from '../Components/CallOptionsDialog';
 import useCallingStack from '../Hooks/useCallingStack';
 import useAssistanceBilling from '../Hooks/useAssistanceBilling';
 import BillingScreen from '../Components/BillingScreen';
+import useVoucherCreation from '../Hooks/useVoucherCreation';
 
 const App = () => {
 
@@ -53,6 +54,7 @@ const App = () => {
 
     const {callClient, callAgent, isCallingStackReady, resetCallingStack} = useCallingStack(userToken);
     const {isBillingPending, requestBilling, submitBillingChoice} = useAssistanceBilling();
+    const voucherCreation = useVoucherCreation();
     const isAdminRoute = !!useMatch('/admin');
     const workflowRef = useRef<HTMLDivElement>(null);
     const wasAdminRouteRef = useRef(isAdminRoute);
@@ -108,7 +110,7 @@ const App = () => {
                     </div>
                     {isBillingPending && <BillingScreen onSubmit={submitBillingChoice}/>}
                     {/* Billing takes priority even when the call ends on the admin route. */}
-                    {!isBillingPending && <Outlet/>}
+                    {!isBillingPending && <Outlet context={voucherCreation}/>}
                 </div>
             </AppContext.Provider>
         </div>

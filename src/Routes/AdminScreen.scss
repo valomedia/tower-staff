@@ -31,6 +31,50 @@
 
   .admin-screen-content {
     padding-top: 24px;
+    max-width: 640px;
+
+    fieldset {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      min-width: 0;
+      margin: 16px 0 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .dropdown,
+    select,
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    input,
+    textarea {
+      padding: 12px;
+      border: 1px solid colors.$themePrimary;
+      border-radius: 8px;
+      font: inherit;
+    }
+
+    input {
+      width: 6em;
+    }
+
+    textarea {
+      resize: vertical;
+      font-family: monospace;
+    }
+
+    .voucher-result {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 24px;
+    }
   }
 
   .incoming-call-notice {
