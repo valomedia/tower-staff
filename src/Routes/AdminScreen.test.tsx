@@ -18,9 +18,9 @@
 
 import { act } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import * as TowerApi from '../Api/TowerApi';
-import useVoucherCreation from '../Hooks/useVoucherCreation';
+import VoucherCreationProvider from '../Components/VoucherCreationProvider';
 import AdminScreen from './AdminScreen';
 
 jest.mock('./AdminScreen.scss', () => ({}));
@@ -39,20 +39,15 @@ const result = {codes: ['ABCD-2345', 'EFGH-6789'], expiresOn: new Date('2030-12-
 const codeText = result.codes.join('\n');
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
-function VoucherOutlet() {
-    const creation = useVoucherCreation();
-    return <Outlet context={creation}/>;
-}
-
 function renderAdmin() {
     return render(
-        <MemoryRouter initialEntries={['/admin']}>
-            <Routes>
-                <Route element={<VoucherOutlet/>}>
+        <VoucherCreationProvider>
+            <MemoryRouter initialEntries={['/admin']}>
+                <Routes>
                     <Route path='/admin' element={<AdminScreen/>}/>
-                </Route>
-            </Routes>
-        </MemoryRouter>
+                </Routes>
+            </MemoryRouter>
+        </VoucherCreationProvider>
     );
 }
 

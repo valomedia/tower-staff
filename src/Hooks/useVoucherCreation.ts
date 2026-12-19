@@ -16,41 +16,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useCallback, useRef, useState } from 'react';
-import { createVouchers } from '../Api/TowerApi';
-import VoucherType from '../Models/VoucherType';
+import { useContext } from 'react';
+import { VoucherCreationContext } from '../Components/VoucherCreationProvider';
 
 /**
- * Keep voucher issuance and the latest successful batch in app-session memory.
- *
- * Own this hook above the admin outlet
- * so navigation or billing cannot lose an in-flight result.
- * Failed requests are not retried and do not discard previously created codes.
+ * Access voucher issuance state from the surrounding app-session provider.
  */
 export default function useVoucherCreation() {
-    const [codes, setCodes] = useState<string[]>([]);
-    const [isCreating, setIsCreating] = useState(false);
-    const [creationError, setCreationError] = useState<string>();
-    const inFlight = useRef(false);
-
-    const create = useCallback(async (type: VoucherType, quantity: number) => {
-        if (inFlight.current || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) { return; }
-        // Guard synchronously: repeated submissions must not issue another batch.
-        inFlight.current = true;
-        setIsCreating(true);
-        setCreationError(undefined);
-        try {
-            const result = await createVouchers(type, quantity);
-            setCodes(result.codes);
-        } catch {
-            setCreationError('Die Erstellung konnte nicht bestätigt werden. '
-                + 'Möglicherweise wurden bereits Gutscheine erstellt. '
-                + 'Erneutes Erstellen kann zusätzliche Gutscheine erzeugen.');
-        } finally {
-            inFlight.current = false;
-            setIsCreating(false);
-        }
-    }, []);
-
-    return {codes, isCreating, creationError, create};
+    const creation = useContext(VoucherCreationContext);
+    if (!creation) {
+        throw new Error('useVoucherCreation must be used within VoucherCreationProvider');
+    }
+    return creation;
 }

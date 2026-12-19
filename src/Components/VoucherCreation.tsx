@@ -17,7 +17,6 @@
  */
 
 import { FormEvent, useEffect, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
 import { index } from '../Api/TowerApi';
 import useVoucherCreation from '../Hooks/useVoucherCreation';
 import VoucherType from '../Models/VoucherType';
@@ -28,7 +27,7 @@ import './VoucherCreation.scss';
  * Create batches from backend voucher types and copy the latest successful codes.
  */
 export default function VoucherCreation() {
-    const {codes, isCreating, creationError, create} = useOutletContext<ReturnType<typeof useVoucherCreation>>();
+    const {codes, isCreating, creationError, create} = useVoucherCreation();
     const [voucherTypes, setVoucherTypes] = useState<VoucherType[]>();
     const [loadError, setLoadError] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);

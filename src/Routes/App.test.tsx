@@ -637,6 +637,63 @@ describe('App call completion and billing', () => {
         expect(TowerApi.createVouchers).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        {interruption: 'billing', outcome: 'success'},
+        {interruption: 'billing', outcome: 'failure'},
+        {interruption: 'navigation', outcome: 'success'},
+        {interruption: 'navigation', outcome: 'failure'}
+    ])('preserves voucher codes and the pending guard after returning from $interruption before $outcome', async ({interruption, outcome}) => {
+        const pendingCreation = deferred<Awaited<ReturnType<typeof TowerApi.createVouchers>>>();
+        const expiresOn = new Date('2030-12-01T00:00:00Z');
+        jest.mocked(TowerApi.createVouchers)
+            .mockResolvedValueOnce({codes: ['PREVIOUS-CODE'], expiresOn})
+            .mockReturnValue(pendingCreation.promise);
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Admin'})); });
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Gutscheine erstellen'})); });
+        fireEvent.click(screen.getByRole('button', {name: 'Gutscheine erstellen'}));
+        expect(TowerApi.createVouchers).toHaveBeenCalledTimes(2);
+
+        if (interruption === 'billing') {
+            changeCallState(call, 'Disconnected');
+            expect(billingHeading()).toBeVisible();
+        } else {
+            fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+        }
+        expect(screen.queryByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'})).not.toBeInTheDocument();
+        await act(async () => {
+            if (interruption === 'billing') {
+                fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
+            } else {
+                fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+            }
+        });
+
+        const createButton = screen.getByRole('button', {name: 'Gutscheine erstellen'});
+        expect(createButton).toBeDisabled();
+        expect(screen.getByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'})).toHaveValue('PREVIOUS-CODE');
+        expect(screen.getByRole('button', {name: 'Gutscheine kopieren'})).toBeEnabled();
+        fireEvent.submit(createButton.closest('form')!);
+        expect(TowerApi.createVouchers).toHaveBeenCalledTimes(2);
+
+        await act(async () => {
+            if (outcome === 'success') {
+                pendingCreation.resolve({codes: ['LATEST-CODE'], expiresOn});
+            } else {
+                pendingCreation.reject(new Error('Offline'));
+            }
+        });
+        expect(createButton).toBeEnabled();
+        expect(screen.getByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'}))
+            .toHaveValue(outcome === 'success' ? 'LATEST-CODE' : 'PREVIOUS-CODE');
+        if (outcome === 'failure') {
+            expect(screen.getByRole('alert')).toHaveTextContent('Möglicherweise wurden bereits Gutscheine erstellt.');
+        }
+        expect(TowerApi.createVouchers).toHaveBeenCalledTimes(2);
+    });
+
     it('preserves the active call across browser back and forward', async () => {
         const call = createCall();
         render(<App/>);
