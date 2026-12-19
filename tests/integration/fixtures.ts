@@ -19,6 +19,7 @@
 import { test as base, expect } from '@playwright/test';
 import type AssistanceRequest from '../../src/Models/AssistanceRequest';
 import type UserToken from '../../src/Models/UserToken';
+import type VoucherType from '../../src/Models/VoucherType';
 
 interface MockBackend {
     tokenStatus: number;
@@ -26,6 +27,10 @@ interface MockBackend {
     offerStatus: number;
     assistanceRequest?: AssistanceRequest;
     requests: string[];
+    voucherTypes: VoucherType[];
+    voucherStatus: number;
+    voucherCodes: string[];
+    voucherRequests: (VoucherType & {quantity: number})[];
 }
 
 export function pendingAssistance(): AssistanceRequest {
@@ -52,7 +57,14 @@ export const test = base.extend<{backend: MockBackend}>({
                 expiresOn: new Date(Date.now() + 24 * 60 * 60 * 1000)
             },
             offerStatus: 200,
-            requests: []
+            requests: [],
+            voucherTypes: [
+                {name: 'MINI', minutes: 20, validityDays: 30},
+                {name: 'BASIC', minutes: 50, validityDays: 60}
+            ],
+            voucherStatus: 200,
+            voucherCodes: ['ABCD-2345', 'EFGH-6789'],
+            voucherRequests: []
         };
         const unexpectedRequests: string[] = [];
         const pageErrors: string[] = [];
@@ -71,6 +83,18 @@ export const test = base.extend<{backend: MockBackend}>({
                 }
 
                 backend.requests.push(key);
+                if (key === 'GET /api/' && !url.search) {
+                    await route.fulfill({json: {voucherTypes: backend.voucherTypes}});
+                    return;
+                }
+                if (key === 'POST /api/createVouchers' && !url.search) {
+                    backend.voucherRequests.push(request.postDataJSON());
+                    await route.fulfill({
+                        status: backend.voucherStatus,
+                        json: {codes: backend.voucherCodes, expiresOn: '2030-12-01T00:00:00Z'}
+                    });
+                    return;
+                }
                 if (key === 'GET /api/assistanceToken' && !url.search) {
                     await route.fulfill({
                         status: backend.tokenStatus,

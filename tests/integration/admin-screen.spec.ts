@@ -53,15 +53,16 @@ test('keeps polling and launch state while admin displays incoming requests', as
     const launch = await page.locator('#launch-screen').elementHandle();
     const bootstrapRequests = backend.requests.filter(request => request === 'GET /api/assistanceToken').length;
     await page.getByRole('button', {name: 'Admin', exact: true}).click();
-    await expect(page.getByRole('status')).toHaveCount(0);
+    const incomingCall = page.getByRole('status', {name: 'Eingehender Anruf'});
+    await expect(incomingCall).toHaveCount(0);
 
     backend.assistanceRequest = pendingAssistance();
-    await expect(page.getByRole('status')).toContainText('Eingehender Anruf');
+    await expect(incomingCall).toContainText('Eingehender Anruf');
     await expect(page.getByRole('button', {name: 'Anfrage annehmen'})).toHaveCount(0);
     backend.assistanceRequest = undefined;
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(incomingCall).toHaveCount(0);
     backend.assistanceRequest = pendingAssistance();
-    await expect(page.getByRole('status')).toContainText('Eingehender Anruf');
+    await expect(incomingCall).toContainText('Eingehender Anruf');
     await page.getByRole('link', {name: 'Zum Anruf', exact: true}).click();
 
     await expect(page).toHaveURL(/\/$/);
@@ -77,18 +78,59 @@ test('supports direct admin URLs, reloads, and polling failure recovery', async 
     backend.assistanceRequest = pendingAssistance();
     await page.goto('/admin/');
     await expect(page.getByRole('heading', {name: 'Admin', exact: true})).toBeFocused();
-    await expect(page.getByRole('status')).toContainText('Eingehender Anruf');
+    const incomingCall = page.getByRole('status', {name: 'Eingehender Anruf'});
+    await expect(incomingCall).toContainText('Eingehender Anruf');
 
     backend.offerStatus = 503;
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(incomingCall).toHaveCount(0);
     backend.offerStatus = 200;
-    await expect(page.getByRole('status')).toContainText('Eingehender Anruf');
+    await expect(incomingCall).toContainText('Eingehender Anruf');
     await page.reload();
     await expect(page.getByRole('heading', {name: 'Admin', exact: true})).toBeFocused();
-    await expect(page.getByRole('status')).toContainText('Eingehender Anruf');
+    await expect(incomingCall).toContainText('Eingehender Anruf');
     await page.getByRole('link', {name: 'Zurück', exact: true}).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('button', {name: 'Admin', exact: true})).toBeFocused();
+});
+
+test('creates the selected voucher batch and copies all codes using the keyboard', async ({page, context, backend}) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/admin');
+    const type = page.getByRole('combobox', {name: 'Gutscheintyp'});
+    await expect(type).toBeEnabled();
+    await expect(type.getByRole('option')).toHaveText([
+        'MINI – 20 Minuten, 30 Tage ab Einlösung',
+        'BASIC – 50 Minuten, 60 Tage ab Einlösung'
+    ]);
+    await type.selectOption('1');
+    await page.getByRole('spinbutton', {name: 'Anzahl (1–100)'}).fill('2');
+    await page.getByRole('button', {name: 'Gutscheine erstellen'}).focus();
+    await page.keyboard.press('Enter');
+
+    const codes = page.getByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'});
+    const expectedCodes = backend.voucherCodes.join('\n');
+    await expect(codes).toHaveValue(expectedCodes);
+    await expect(codes).toHaveAttribute('readonly', '');
+    expect(backend.voucherRequests).toEqual([{quantity: 2, ...backend.voucherTypes[1]}]);
+    await page.getByRole('button', {name: 'Gutscheine kopieren'}).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status', {name: 'Gutscheine'})).toHaveText('Gutscheine kopiert.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expectedCodes);
+
+    await page.getByRole('link', {name: 'Zurück', exact: true}).click();
+    await page.getByRole('button', {name: 'Admin', exact: true}).click();
+    await expect(codes).toHaveValue(expectedCodes);
+    expect(backend.voucherRequests).toHaveLength(1);
+});
+
+test('disables issuance when no voucher types are configured', async ({page, backend}) => {
+    backend.voucherTypes = [];
+    await page.goto('/admin');
+    await expect(page.getByRole('status', {name: 'Gutscheine'})).toHaveText('Keine Gutscheintypen verfügbar.');
+    await expect(page.getByRole('combobox')).toBeDisabled();
+    await expect(page.getByRole('button', {name: 'Gutscheine erstellen'})).toBeDisabled();
+    await expect(page.getByRole('button', {name: 'Gutscheine kopieren'})).toBeDisabled();
+    expect(backend.voucherRequests).toHaveLength(0);
 });
 
 test('preserves the launch session across browser back and forward', async ({page, backend}) => {

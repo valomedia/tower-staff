@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faPhone } from '@fortawesome/free-solid-svg-icons';
 import './AdminScreen.scss';
 import { AppContext } from './App';
+import VoucherCreation from '../Components/VoucherCreation';
 
 /**
  * Admin panel route for assistant-only controls and operational information.
@@ -42,7 +43,7 @@ export default function AdminScreen() {
                     </Link>
                 </div>
                 {isRinging && (
-                    <div className='incoming-call-notice' role='status' aria-live='polite'>
+                    <div className='incoming-call-notice' role='status' aria-label='Eingehender Anruf' aria-live='polite'>
                         <FontAwesomeIcon icon={faPhone} />
                         <span>Eingehender Anruf</span>
                         <Link to='/' className='back-link'>
@@ -50,9 +51,7 @@ export default function AdminScreen() {
                         </Link>
                     </div>
                 )}
-                <section className='admin-screen-content'>
-                    <p>Dieser Bereich ist vorbereitet, aber noch leer.</p>
-                </section>
+                <VoucherCreation/>
             </div>
         </div>
     );
