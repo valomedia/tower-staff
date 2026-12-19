@@ -32,6 +32,7 @@ import AdminScreen from './AdminScreen';
 jest.mock('./App.scss', () => ({}));
 jest.mock('./AdminScreen.scss', () => ({}));
 jest.mock('../Components/Dropdown.scss', () => ({}));
+jest.mock('../Components/VoucherCreation.scss', () => ({}));
 jest.mock('../Components/CallScreen.scss', () => ({}));
 jest.mock('../Components/BillingScreen.scss', () => ({}));
 jest.mock('../Components/CallOptionsDialog.scss', () => ({}));

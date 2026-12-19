@@ -25,6 +25,7 @@ import AdminScreen from './AdminScreen';
 
 jest.mock('./AdminScreen.scss', () => ({}));
 jest.mock('../Components/Dropdown.scss', () => ({}));
+jest.mock('../Components/VoucherCreation.scss', () => ({}));
 jest.mock('./App', () => ({AppContext: jest.requireActual('react').createContext({isRinging: false})}));
 jest.mock('../Api/TowerApi');
 
