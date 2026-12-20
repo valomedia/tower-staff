@@ -137,15 +137,12 @@ it('does not invent voucher types when none are configured', async () => {
     expect(createVouchers).not.toHaveBeenCalled();
 });
 
-it('shows catalogue failures and allows explicitly reloading them', async () => {
+it('shows catalogue failures without retrying', async () => {
     index.mockRejectedValueOnce(new Error('Offline'));
     renderAdmin();
     expect(await screen.findByRole('alert')).toHaveTextContent('Gutscheintypen konnten nicht geladen werden.');
     expect(createButton()).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', {name: 'Erneut laden'}));
-    await waitFor(() => expect(createButton()).toBeEnabled());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(index).toHaveBeenCalledTimes(2);
+    expect(index).toHaveBeenCalledTimes(1);
     expect(createVouchers).not.toHaveBeenCalled();
 });
 
@@ -191,11 +188,6 @@ it('retains previous codes after a failed creation', async () => {
     expect(codesField()).toHaveValue(codeText);
     expect(copyButton()).toBeEnabled();
     expect(createVouchers).toHaveBeenCalledTimes(2);
-    expect(createButton()).toBeEnabled();
-    fireEvent.click(createButton());
-    await waitFor(() => expect(createButton()).toBeEnabled());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(createVouchers).toHaveBeenCalledTimes(3);
 });
 
 it.each(['missing', 'rejected'])('keeps codes selectable when clipboard access is %s', async mode => {

@@ -31,7 +31,6 @@ export default function VoucherCreation() {
     const [creationError, setCreationError] = useState<string>();
     const [voucherTypes, setVoucherTypes] = useState<VoucherType[]>();
     const [loadError, setLoadError] = useState(false);
-    const [loadAttempt, setLoadAttempt] = useState(0);
     const [selectedType, setSelectedType] = useState<string | undefined>('0');
     const [quantity, setQuantity] = useState('1');
     const [isCopying, setIsCopying] = useState(false);
@@ -42,8 +41,6 @@ export default function VoucherCreation() {
 
     useEffect(() => {
         let cancelled = false;
-        setVoucherTypes(undefined);
-        setLoadError(false);
         void index().then(result => {
             if (cancelled) { return; }
             setVoucherTypes(result.voucherTypes ?? []);
@@ -52,7 +49,7 @@ export default function VoucherCreation() {
             if (!cancelled) { setLoadError(true); }
         });
         return () => { cancelled = true; };
-    }, [loadAttempt]);
+    }, []);
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -89,12 +86,7 @@ export default function VoucherCreation() {
         <section className='voucher-creation' aria-labelledby='voucher-heading'>
             <h2 id='voucher-heading'>Gutscheine erstellen</h2>
             {loadError ? (
-                <div>
-                    <p role='alert'>Gutscheintypen konnten nicht geladen werden.</p>
-                    <button type='button' onClick={() => setLoadAttempt(attempt => attempt + 1)}>
-                        Erneut laden
-                    </button>
-                </div>
+                <p role='alert'>Gutscheintypen konnten nicht geladen werden.</p>
             ) : !voucherTypes ? (
                 <p role='status' aria-label='Gutscheine'>Gutscheintypen werden geladen …</p>
             ) : voucherTypes.length === 0 && (
