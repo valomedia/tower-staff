@@ -30,14 +30,31 @@ import UploadLink from '../Models/UploadLink';
 import DownloadLink from '../Models/DownloadLink';
 import compositeReviver from '../Lib/compositeReviver';
 import urlFieldReviver from '../Lib/urlFieldReviver';
+import VoucherType from '../Models/VoucherType';
 
 /**
- * Make a request to the index endpoint.
+ * Fetch public backend metadata, including the configured voucher types.
  *
- * This is used to ensure that the backend is operational and the credentials are correct.
+ * Preserve metadata strings verbatim, even names resembling dates or URLs.
+ * This public endpoint does not verify assistant credentials.
  */
-export async function index() {
-    return request('GET', '/');
+export async function index(): Promise<{voucherTypes: VoucherType[]}> {
+    return request('GET', '/', undefined, false);
+}
+
+/**
+ * Create a batch of 1–100 vouchers with the selected type's terms.
+ *
+ * The returned codes are redeemable until expiresOn.
+ * Do not retry automatically: a lost response may still have created vouchers.
+ */
+export async function createVouchers(type: VoucherType, quantity: number): Promise<{codes: string[], expiresOn: Date}> {
+    return request('POST', '/createVouchers', {
+        quantity,
+        name: type.name,
+        minutes: type.minutes,
+        validityDays: type.validityDays
+    });
 }
 
 /**
@@ -106,7 +123,7 @@ export async function createImageDownloadUrl(key: string): Promise<DownloadLink>
     return request('POST', '/createImageDownloadUrl', {key});
 }
 
-async function request(method = 'GET', path: String, body?: {[key: string]: any}) {
+async function request(method = 'GET', path: String, body?: {[key: string]: any}, revive = true) {
     const response = await fetch(
         // @ts-ignore
         process.env.REACT_APP_TOWER_API_ENDPOINT + path,
@@ -123,5 +140,5 @@ async function request(method = 'GET', path: String, body?: {[key: string]: any}
     if (!response.ok) {
         throw new Error(response.statusText);
     }
-    return JSON.parse(await response.text(), compositeReviver(dateFieldReviver, urlFieldReviver));
+    return JSON.parse(await response.text(), revive ? compositeReviver(dateFieldReviver, urlFieldReviver) : undefined);
 }
