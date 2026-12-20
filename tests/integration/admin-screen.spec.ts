@@ -119,7 +119,8 @@ test('creates the selected voucher batch and copies all codes using the keyboard
 
     await page.getByRole('link', {name: 'Zurück', exact: true}).click();
     await page.getByRole('button', {name: 'Admin', exact: true}).click();
-    await expect(codes).toHaveValue(expectedCodes);
+    await expect(codes).toHaveValue('');
+    await expect(page.getByRole('button', {name: 'Gutscheine kopieren'})).toBeDisabled();
     expect(backend.voucherRequests).toHaveLength(1);
 });
 
