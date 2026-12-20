@@ -19,17 +19,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as TowerApi from '../Api/TowerApi';
 import VoucherCreation from './VoucherCreation';
-import VoucherCreationProvider from './VoucherCreationProvider';
 
 jest.mock('./Dropdown.scss', () => ({}));
 jest.mock('./VoucherCreation.scss', () => ({}));
 jest.mock('../Api/TowerApi');
 
-it('creates vouchers without router context and starts fresh with a new provider', async () => {
+it('creates vouchers without router context and starts fresh when remounted', async () => {
     const type = {name: 'MINI', minutes: 20, validityDays: 30};
     jest.mocked(TowerApi.index).mockResolvedValue({voucherTypes: [type]});
     jest.mocked(TowerApi.createVouchers).mockResolvedValue({codes: ['ABCD-2345'], expiresOn: new Date('2030-12-01T00:00:00Z')});
-    const form = <VoucherCreationProvider><VoucherCreation/></VoucherCreationProvider>;
+    const form = <VoucherCreation/>;
     const {unmount} = render(form);
 
     await waitFor(() => expect(screen.getByRole('button', {name: 'Gutscheine erstellen'})).toBeEnabled());

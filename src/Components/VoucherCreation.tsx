@@ -17,8 +17,7 @@
  */
 
 import { FormEvent, useEffect, useState } from 'react';
-import { index } from '../Api/TowerApi';
-import useVoucherCreation from '../Hooks/useVoucherCreation';
+import { createVouchers, index } from '../Api/TowerApi';
 import VoucherType from '../Models/VoucherType';
 import Dropdown from './Dropdown';
 import './VoucherCreation.scss';
@@ -27,7 +26,9 @@ import './VoucherCreation.scss';
  * Create batches from backend voucher types and copy the latest successful codes.
  */
 export default function VoucherCreation() {
-    const {codes, isCreating, creationError, create} = useVoucherCreation();
+    const [codes, setCodes] = useState<string[]>([]);
+    const [isCreating, setIsCreating] = useState(false);
+    const [creationError, setCreationError] = useState<string>();
     const [voucherTypes, setVoucherTypes] = useState<VoucherType[]>();
     const [loadError, setLoadError] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
@@ -53,11 +54,22 @@ export default function VoucherCreation() {
         return () => { cancelled = true; };
     }, [loadAttempt]);
 
-    function submit(event: FormEvent<HTMLFormElement>) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!type || !validQuantity) { return; }
         setCopyFeedback(undefined);
-        void create(type, Number(quantity));
+        setIsCreating(true);
+        setCreationError(undefined);
+        try {
+            const result = await createVouchers(type, Number(quantity));
+            setCodes(result.codes);
+        } catch {
+            setCreationError('Die Erstellung konnte nicht bestätigt werden. '
+                + 'Möglicherweise wurden bereits Gutscheine erstellt. '
+                + 'Erneutes Erstellen kann zusätzliche Gutscheine erzeugen.');
+        } finally {
+            setIsCreating(false);
+        }
     }
 
     async function copyCodes() {
