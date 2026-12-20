@@ -86,7 +86,7 @@ it('disables creation while loading and initializes the first backend type', asy
     expect(createButton()).toBeDisabled();
     expect(copyButton()).toBeDisabled();
     expect(screen.getByRole('combobox', {name: 'Gutscheintyp'})).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Gutscheintypen werden geladen');
+    expect(screen.getByRole('status', {name: 'Gutscheintypen werden geladen'})).toHaveClass('loading-spinner');
 
     await act(async () => { resolve({voucherTypes}); });
     expect(screen.getByRole('combobox', {name: 'Gutscheintyp'})).toHaveValue('0');
@@ -173,7 +173,7 @@ it('disables creation while the request is pending', async () => {
     expect(createButton()).toBeDisabled();
     expect(screen.getByRole('combobox')).toBeDisabled();
     expect(screen.getByRole('spinbutton')).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Gutscheine werden erstellt');
+    expect(screen.getByRole('status', {name: 'Gutscheine werden erstellt'})).toHaveClass('loading-spinner');
     await act(async () => { resolve(result); });
     expect(codesField()).toHaveValue(codeText);
     expect(createButton()).toBeEnabled();

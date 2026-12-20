@@ -88,7 +88,7 @@ export default function VoucherCreation() {
             {loadError ? (
                 <p role='alert'>Gutscheintypen konnten nicht geladen werden.</p>
             ) : !voucherTypes ? (
-                <p role='status' aria-label='Gutscheine'>Gutscheintypen werden geladen …</p>
+                <div role='status' aria-label='Gutscheintypen werden geladen' className='loading-spinner'/>
             ) : voucherTypes.length === 0 && (
                 <p role='status' aria-label='Gutscheine'>Keine Gutscheintypen verfügbar.</p>
             )}
@@ -119,7 +119,7 @@ export default function VoucherCreation() {
                     </button>
                 </fieldset>
             </form>
-            {isCreating && <p role='status' aria-label='Gutscheine'>Gutscheine werden erstellt …</p>}
+            {isCreating && <div role='status' aria-label='Gutscheine werden erstellt' className='loading-spinner'/>}
             {creationError && <p role='alert'>{creationError}</p>}
             <div className='voucher-result'>
                 <label htmlFor='voucher-codes'>Zuletzt erstellte Gutscheine</label>

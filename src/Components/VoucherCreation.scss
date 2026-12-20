@@ -57,6 +57,13 @@
     font-family: monospace;
   }
 
+  .loading-spinner {
+    width: 24px;
+    height: 24px;
+    border-width: 4px;
+    margin-top: 12px;
+  }
+
   .voucher-result {
     display: flex;
     flex-direction: column;
