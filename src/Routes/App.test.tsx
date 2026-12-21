@@ -31,6 +31,8 @@ import AdminScreen from './AdminScreen';
 // Static assets are irrelevant to these lifecycle tests.
 jest.mock('./App.scss', () => ({}));
 jest.mock('./AdminScreen.scss', () => ({}));
+jest.mock('../Components/Dropdown.scss', () => ({}));
+jest.mock('../Components/VoucherCreation.scss', () => ({}));
 jest.mock('../Components/CallScreen.scss', () => ({}));
 jest.mock('../Components/CallEndNotice.scss', () => ({}));
 jest.mock('../Assets/call-end-tone.mp3', () => 'call-end-tone.mp3');
@@ -45,7 +47,9 @@ jest.mock('../Api/TowerApi', () => ({
     beginAssistance: jest.fn(),
     endAssistance: jest.fn(),
     assistanceToken: jest.fn(),
-    offerAssistance: jest.fn()
+    offerAssistance: jest.fn(),
+    index: jest.fn(),
+    createVouchers: jest.fn()
 }));
 jest.mock('../Hooks/useCallingStack', () => ({__esModule: true, default: jest.fn()}));
 jest.mock('@azure/communication-calling', () => ({
@@ -246,6 +250,7 @@ describe('App call completion and billing', () => {
         (LaunchScreen as jest.MockedFunction<typeof LaunchScreen>).mockImplementation(() => <MockLaunchControl/>);
         callAgentHook.mockReturnValue(callAgent);
         endAssistance.mockResolvedValue(undefined);
+        jest.mocked(TowerApi.index).mockResolvedValue({voucherTypes: [{name: 'MINI', minutes: 20, validityDays: 30}]});
     });
 
     afterEach(() => {
@@ -619,7 +624,7 @@ describe('App call completion and billing', () => {
             fireEvent.click(screen.getByRole('button', {name: /Anfrage annehmen/}));
         });
         fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status', {name: 'Eingehender Anruf'})).not.toBeInTheDocument();
         changeCallState(call, 'Disconnected');
         await advanceTime(20_000);
         expect(offerAssistance).toHaveBeenCalledTimes(1);
@@ -629,13 +634,37 @@ describe('App call completion and billing', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
 
         expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
-        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status', {name: 'Eingehender Anruf'})).not.toBeInTheDocument();
         await advanceTime(2_000);
-        expect(screen.getByRole('status')).toHaveTextContent('Eingehender Anruf');
+        expect(screen.getByRole('status', {name: 'Eingehender Anruf'})).toHaveTextContent('Eingehender Anruf');
         expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
         expect(offerAssistance).toHaveBeenCalledTimes(2);
         expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(3);
         expect(endAssistance).toHaveBeenCalledWith(meeting, true);
+    });
+
+    it.each(['billing', 'navigation'])('clears voucher codes when the admin screen unmounts for %s', async interruption => {
+        jest.mocked(TowerApi.createVouchers).mockResolvedValue({
+            codes: ['ABCD-2345'], expiresOn: new Date('2030-12-01T00:00:00Z')
+        });
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Admin'})); });
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Gutscheine erstellen'})); });
+        expect(screen.getByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'})).toHaveValue('ABCD-2345');
+
+        if (interruption === 'billing') {
+            changeCallState(call, 'Disconnected');
+            expect(billingHeading()).toBeVisible();
+            fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
+        } else {
+            fireEvent.click(screen.getByRole('link', {name: 'Zurück'}));
+            fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        }
+        expect(screen.getByRole('textbox', {name: 'Zuletzt erstellte Gutscheine'})).toHaveValue('');
+        expect(screen.getByRole('button', {name: 'Gutscheine kopieren'})).toBeDisabled();
+        expect(TowerApi.createVouchers).toHaveBeenCalledTimes(1);
     });
 
     it('preserves the active call across browser back and forward', async () => {
