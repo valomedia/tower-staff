@@ -19,7 +19,7 @@
 import { act, ReactElement, ReactNode, useContext, useState } from 'react';
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { Call, CallAgent, CallState, RemoteParticipant } from '@azure/communication-calling';
+import { Call, CallAgent, CallEndReason, CallState, RemoteParticipant, RemoteParticipantState } from '@azure/communication-calling';
 import { StatefulCallClient, useCallAgent } from '@azure/communication-react';
 import * as TowerApi from '../Api/TowerApi';
 import useCallingStack from '../Hooks/useCallingStack';
@@ -34,6 +34,9 @@ jest.mock('./AdminScreen.scss', () => ({}));
 jest.mock('../Components/Dropdown.scss', () => ({}));
 jest.mock('../Components/VoucherCreation.scss', () => ({}));
 jest.mock('../Components/CallScreen.scss', () => ({}));
+jest.mock('../Components/CallEndNotice.scss', () => ({}));
+jest.mock('../Assets/call-end-tone.mp3', () => 'call-end-tone.mp3');
+jest.mock('../Assets/call-error-tone.mp3', () => 'call-error-tone.mp3');
 jest.mock('../Components/BillingScreen.scss', () => ({}));
 jest.mock('../Components/CallOptionsDialog.scss', () => ({}));
 jest.mock('../Components/LaunchScreen.scss', () => ({}));
@@ -98,7 +101,7 @@ const assistanceRequest = {
     user: {communicationUserId: 'test-caller', username: 'Caller'},
     startDateTime: new Date('2026-01-01T12:00:00Z')
 };
-const removedParticipant = {identifier: assistanceRequest.user} as unknown as RemoteParticipant;
+const removedParticipant = {identifier: assistanceRequest.user, callEndReason: {code: 0}} as unknown as RemoteParticipant;
 const participantRemoval = {added: [], removed: [removedParticipant]};
 
 type BeginResponse = Awaited<ReturnType<typeof TowerApi.beginAssistance>>;
@@ -115,8 +118,26 @@ function deferred<T>() {
     return {promise, resolve, reject};
 }
 
+function createParticipant(initialState: RemoteParticipantState = 'Connected') {
+    const listeners = new Set<() => void>();
+    return {
+        identifier: assistanceRequest.user,
+        state: initialState,
+        callEndReason: undefined as CallEndReason | undefined,
+        videoStreams: [],
+        on: jest.fn((event: string, listener: () => void) => {
+            if (event === 'stateChanged') { listeners.add(listener); }
+        }),
+        off: jest.fn((event: string, listener: () => void) => {
+            if (event === 'stateChanged') { listeners.delete(listener); }
+        }),
+        emitStateChanged: () => listeners.forEach(listener => listener())
+    };
+}
+
 function createCall(initialState: CallState = 'Connected') {
     const listeners = new Map<CallEvent, Set<CallListener>>();
+    const participant = createParticipant();
     const dataChannel = {
         createDataChannelSender: jest.fn().mockReturnValue({setParticipants: jest.fn()}),
         on: jest.fn()
@@ -124,10 +145,11 @@ function createCall(initialState: CallState = 'Connected') {
     return {
         id: 'acs-call-id-not-the-backend-meeting',
         state: initialState,
-        callEndReason: {code: 0},
+        callEndReason: (initialState === 'Disconnected' ? {code: 0} : undefined) as CallEndReason | undefined,
         remoteParticipants: [],
+        participant,
         hangUp: jest.fn<Promise<void>, [{forEveryone: boolean}]>().mockResolvedValue(undefined),
-        addParticipant: jest.fn(),
+        addParticipant: jest.fn().mockReturnValue(participant),
         feature: jest.fn().mockReturnValue(dataChannel),
         on: jest.fn((event: CallEvent, listener: CallListener) => {
             if (!listeners.has(event)) { listeners.set(event, new Set()); }
@@ -193,6 +215,7 @@ async function acceptCall(call: TestCall, backendMeeting = meeting) {
 function changeCallState(call: TestCall, state: CallState) {
     act(() => {
         call.state = state;
+        if (state === 'Disconnected') { call.callEndReason ??= {code: 0}; }
         call.emit('stateChanged');
     });
 }
@@ -218,6 +241,8 @@ describe('App call completion and billing', () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         jest.spyOn(console, 'error').mockImplementation(() => {});
         jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+        jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+        jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
         jest.spyOn(crypto, 'randomUUID').mockReturnValue(groupId);
         resetCompleted = deferred<void>();
         resetCallingStack.mockReturnValue(resetCompleted.promise);
@@ -313,9 +338,15 @@ describe('App call completion and billing', () => {
         expect(endAssistance).not.toHaveBeenCalled();
 
         changeCallState(call, 'Disconnected');
-        expect(billingHeading()).toBeVisible();
-        fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
+        expectNoBilling();
         await act(async () => { hangUp.resolve(); });
+        expect(billingHeading()).toBeVisible();
+        expect(screen.getByRole('status')).toHaveTextContent(
+            reason === 'local hangup' ? 'Du hast aufgelegt.' : 'Die Nutzer:in hat aufgelegt.'
+        );
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('audio')).toHaveAttribute('src', 'call-end-tone.mp3');
+        fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
         await advanceTime(10_000);
 
         expect(resetCallingStack).not.toHaveBeenCalled();
@@ -347,6 +378,9 @@ describe('App call completion and billing', () => {
         expect(screen.queryByTestId('call-agent-provider')).not.toBeInTheDocument();
         expect(screen.queryByTestId('call-provider')).not.toBeInTheDocument();
         expect(document.getElementById('call-screen')).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent('Die Verbindung wurde unerwartet beendet.');
+        expect(document.querySelector('audio')).toHaveAttribute('src', 'call-error-tone.mp3');
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
         const heading = billingHeading();
         expect(heading).toBeVisible();
         expect(heading).toHaveFocus();
@@ -413,6 +447,9 @@ describe('App call completion and billing', () => {
         const staleParticipantsUpdated = firstCall.listenersFor('remoteParticipantsUpdated')[0];
         fireEvent.click(screen.getByRole('button', {name: 'Auflegen'}));
         changeCallState(firstCall, 'Disconnected');
+        // An unresolved cleanup is bounded by the watchdog, even after disconnect.
+        await advanceTime(10_000);
+        await act(async () => { resetCompleted.resolve(); });
         const heading = billingHeading();
 
         expect(firstCall.listenersFor('idChanged')).toHaveLength(0);
@@ -443,7 +480,7 @@ describe('App call completion and billing', () => {
         expect(nextCall.hangUp).not.toHaveBeenCalled();
         expect(firstCall.hangUp).toHaveBeenCalledTimes(1);
         expect(firstCall.addParticipant).toHaveBeenCalledTimes(1);
-        expect(resetCallingStack).not.toHaveBeenCalled();
+        expect(resetCallingStack).toHaveBeenCalledTimes(1);
         expect(beginAssistance).toHaveBeenCalledTimes(2);
         expect(endAssistance).toHaveBeenCalledTimes(1);
         changeCallState(nextCall, 'Disconnected');
@@ -591,7 +628,8 @@ describe('App call completion and billing', () => {
         changeCallState(call, 'Disconnected');
         await advanceTime(20_000);
         expect(offerAssistance).toHaveBeenCalledTimes(1);
-        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        // One ringtone and one call-end tone; billing must not restart the ringtone.
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
         expect(document.querySelector('audio')?.muted).toBe(true);
         fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
 
@@ -601,7 +639,7 @@ describe('App call completion and billing', () => {
         expect(screen.getByRole('status', {name: 'Eingehender Anruf'})).toHaveTextContent('Eingehender Anruf');
         expect(screen.getByRole('heading', {name: 'Admin'})).toHaveFocus();
         expect(offerAssistance).toHaveBeenCalledTimes(2);
-        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(3);
         expect(endAssistance).toHaveBeenCalledWith(meeting, true);
     });
 
@@ -716,11 +754,177 @@ describe('App call completion and billing', () => {
         expect(endAssistance).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        {reason: {code: 0}, message: 'Die Nutzer:in hat aufgelegt.', tone: 'call-end-tone.mp3'},
+        {reason: {code: 0, subCode: 4521}, message: 'Die Verbindung wurde unerwartet beendet.', tone: 'call-error-tone.mp3'},
+        {reason: {code: 410, subCode: 3101}, message: 'Die Verbindung wurde unerwartet beendet.', tone: 'call-error-tone.mp3'},
+        {reason: undefined, message: 'Die Verbindung wurde unerwartet beendet.', tone: 'call-error-tone.mp3'}
+    ])('preserves participant diagnostics $reason across local cleanup', async ({reason, message, tone}) => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        const staleRemoval = call.listenersFor('remoteParticipantsUpdated')[0];
+        const update = {added: [], removed: [call.participant as unknown as RemoteParticipant]};
+        call.participant.callEndReason = reason;
+        await act(async () => { call.emit('remoteParticipantsUpdated', update); });
+        expect(call.hangUp).toHaveBeenCalledTimes(1);
+        // Local cleanup supplies a success code even when the user dropped unexpectedly.
+        call.participant.callEndReason = {code: 0};
+        changeCallState(call, 'Disconnected');
+        act(() => { staleRemoval(update); });
+
+        expect(screen.getByRole('status')).toHaveTextContent(message);
+        expect(document.querySelector('audio')).toHaveAttribute('src', tone);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        expect(call.participant.off).toHaveBeenCalledWith('stateChanged', expect.any(Function));
+    });
+
+    it.each(['participants first', 'call first'])('handles whole-call disconnection with %s', async order => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        const removal = call.listenersFor('remoteParticipantsUpdated')[0];
+        const stateChanged = call.listenersFor('stateChanged')[0];
+        call.callEndReason = {code: 0, subCode: 4097};
+        call.participant.callEndReason = call.callEndReason;
+        call.participant.state = 'Disconnected';
+        const update = {added: [], removed: [call.participant as unknown as RemoteParticipant]};
+        act(() => {
+            if (order === 'participants first') { removal(update); }
+            call.state = 'Disconnected';
+            stateChanged();
+            removal(update);
+            stateChanged();
+        });
+
+        expect(screen.getByRole('status')).toHaveTextContent('Die Nutzer:in hat aufgelegt.');
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        expect(call.hangUp).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {code: 496, subCode: 7},
+        {code: 0, subCode: 4521},
+        {code: 0, subCode: 99999}
+    ])('reports a whole-call failure with diagnostics %j', async reason => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        call.callEndReason = reason;
+        changeCallState(call, 'Disconnected');
+        expect(screen.getByRole('status')).toHaveTextContent('Die Verbindung wurde unerwartet beendet.');
+        expect(document.querySelector('audio')).toHaveAttribute('src', 'call-error-tone.mp3');
+    });
+
+    it.each([
+        {code: 0, subCode: 4501},
+        {code: 487, subCode: 4501},
+        {code: 487, subCode: 0},
+        {code: 487, subCode: 540487}
+    ])('announces assistant cancellation during connection with diagnostics %j', async reason => {
+        const call = createCall('Connecting');
+        render(<App/>);
+        await acceptCall(call);
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Auflegen'})); });
+        call.callEndReason = reason;
+        changeCallState(call, 'Disconnected');
+        expect(screen.getByRole('status')).toHaveTextContent('Du hast aufgelegt.');
+        expect(document.querySelector('audio')).toHaveAttribute('src', 'call-end-tone.mp3');
+        expect(call.addParticipant).not.toHaveBeenCalled();
+        expect(resetCallingStack).not.toHaveBeenCalled();
+    });
+
+    it('does not mistake an invitation failure for a user hangup', async () => {
+        const call = createCall();
+        call.participant.state = 'Connecting';
+        render(<App/>);
+        await acceptCall(call);
+        await act(async () => { call.emit('remoteParticipantsUpdated', participantRemoval); });
+        changeCallState(call, 'Disconnected');
+        expect(screen.getByRole('status')).toHaveTextContent('Die Verbindung wurde unerwartet beendet.');
+    });
+
+    it('tracks the user connecting after invitation and ignores unrelated participant removal', async () => {
+        const call = createCall();
+        call.participant.state = 'Connecting';
+        render(<App/>);
+        await acceptCall(call);
+        act(() => {
+            call.participant.state = 'Connected';
+            call.participant.emitStateChanged();
+            call.emit('remoteParticipantsUpdated', {added: [], removed: [{
+                identifier: {communicationUserId: 'another-participant'},
+                callEndReason: {code: 0}
+            } as RemoteParticipant]});
+        });
+        expect(call.hangUp).not.toHaveBeenCalled();
+        expectNoBilling();
+        changeCallState(call, 'Disconnected');
+        expect(screen.getByRole('status')).toHaveTextContent('Die Nutzer:in hat aufgelegt.');
+    });
+
+    it('reports a hangup rejection after disconnect as an error and survives the provider reset', async () => {
+        const call = createCall();
+        const hangUp = deferred<void>();
+        call.hangUp.mockReturnValue(hangUp.promise);
+        render(<App/>);
+        await acceptCall(call);
+        fireEvent.click(screen.getByRole('button', {name: 'Auflegen'}));
+        changeCallState(call, 'Disconnected');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        await act(async () => { hangUp.reject(new Error('Media cleanup failed')); });
+        const notice = screen.getByRole('status');
+        expect(notice).toHaveTextContent('Die Verbindung wurde unerwartet beendet.');
+        expect(resetCallingStack).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('call-provider')).not.toBeInTheDocument();
+        await advanceTime(3_000);
+        await act(async () => { resetCompleted.resolve(); });
+        expect(screen.getByRole('status')).toBe(notice);
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+        await advanceTime(2_999);
+        expect(notice).toBeVisible();
+        await advanceTime(1);
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(billingHeading()).toBeVisible();
+    });
+
+    it('clears the previous notice on acceptance and announces an identical outcome again', async () => {
+        render(<App/>);
+        const call = createCall();
+        await acceptCall(call);
+        changeCallState(call, 'Disconnected');
+        expect(screen.getByRole('status')).toHaveTextContent('Die Nutzer:in hat aufgelegt.');
+        await advanceTime(3_000);
+        fireEvent.click(screen.getByRole('button', {name: 'Nicht abrechnen'}));
+        const nextCall = createCall();
+        await acceptCall(nextCall, 'next-meeting');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        changeCallState(nextCall, 'Disconnected');
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+        await advanceTime(3_000);
+        expect(screen.getByRole('status')).toHaveTextContent('Die Nutzer:in hat aufgelegt.');
+        await advanceTime(3_000);
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('shows completion feedback outside the hidden admin workflow', async () => {
+        const call = createCall();
+        render(<App/>);
+        await acceptCall(call);
+        fireEvent.click(screen.getByRole('button', {name: 'Admin'}));
+        changeCallState(call, 'Disconnected');
+        const notice = screen.getByRole('status');
+        expect(notice).toBeVisible();
+        expect(notice.closest('#calling-workflow')).toBeNull();
+        expect(billingHeading()).toHaveFocus();
+        expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+    });
+
     it('finalizes at the watchdog without resetting if the SDK disconnected but omitted its event', async () => {
         const call = createCall();
         render(<App/>);
         await acceptCall(call);
-        fireEvent.click(screen.getByRole('button', {name: 'Auflegen'}));
+        await act(async () => { fireEvent.click(screen.getByRole('button', {name: 'Auflegen'})); });
         call.state = 'Disconnected';
         await advanceTime(10_000);
 

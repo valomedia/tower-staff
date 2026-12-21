@@ -34,6 +34,8 @@ import CallOptionsDialog from '../Components/CallOptionsDialog';
 import useCallingStack from '../Hooks/useCallingStack';
 import useAssistanceBilling from '../Hooks/useAssistanceBilling';
 import BillingScreen from '../Components/BillingScreen';
+import CallEndNotice from '../Components/CallEndNotice';
+import { CallCompletion } from '../Lib/callEndOutcome';
 
 const App = () => {
 
@@ -41,6 +43,7 @@ const App = () => {
      * Whether a call is ongoing.
      */
     const [isOnCall, setIsOnCall] = useState(false);
+    const [callCompletion, setCallCompletion] = useState<CallCompletion>();
 
     /**
      * Whether an incoming call is ringing.
@@ -67,10 +70,19 @@ const App = () => {
         wasAdminRouteRef.current = isAdminRoute;
     }, [isAdminRoute, isBillingPending]);
 
-    const onCallEnded = useCallback((meeting?: string) => {
-        if (meeting) { requestBilling(meeting); }
+    const onCallEnded = useCallback((completion: CallCompletion) => {
+        if (completion.meeting) { requestBilling(completion.meeting); }
+        setCallCompletion(completion);
         setIsOnCall(false);
     }, [requestBilling]);
+
+    const dismissCallCompletion = useCallback((completion: CallCompletion) => {
+        setCallCompletion(current => current === completion ? undefined : current);
+    }, []);
+
+    useEffect(() => {
+        if (isOnCall) { setCallCompletion(undefined); }
+    }, [isOnCall]);
 
     return (
         <div id='app'>
@@ -106,6 +118,7 @@ const App = () => {
                             </CallClientProvider>
                         }
                     </div>
+                    <CallEndNotice completion={callCompletion} onDismiss={dismissCallCompletion}/>
                     {isBillingPending && <BillingScreen onSubmit={submitBillingChoice}/>}
                     {/* Billing takes priority even when the call ends on the admin route. */}
                     {!isBillingPending && <Outlet/>}
@@ -124,7 +137,7 @@ export const AppContext = createContext<{
     isRinging: boolean,
     setIsRinging: Dispatch<SetStateAction<boolean>>,
     isBillingPending: boolean,
-    onCallEnded: (meeting?: string) => void,
+    onCallEnded: (completion: CallCompletion) => void,
     isPresentingCallOptionsDialog: boolean,
     setIsPresentingCallOptionsDialog: Dispatch<SetStateAction<boolean>>,
     isCallingStackReady: boolean,

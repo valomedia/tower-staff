@@ -66,11 +66,16 @@ import { UserData } from '../Models/UserData';
 import ProfileComponent from './ProfileComponent';
 import { FULL_ROTATION, ROTATION_STEP, RotationAngle } from '../Models/RotationAngle';
 import AdminButton from './AdminButton';
+import { CallEndOutcome, getCallEndOutcome } from '../Lib/callEndOutcome';
 
 type CallSession = {
     meeting?: string,
     call?: Call,
     isHangingUp: boolean,
+    hangUpPending?: boolean,
+    outcome?: CallEndOutcome,
+    remoteConnected?: boolean,
+    remoteParticipant?: RemoteParticipant,
     unsubscribe?: () => void
 };
 
@@ -313,6 +318,13 @@ export default function CallScreen() {
     const finalizeCallEnd = useCallback((session: CallSession) => {
         if (activeSessionRef.current !== session) { return; }
 
+        const outcome = getCallEndOutcome({
+            assistantHungUp: session.outcome === 'assistant',
+            remoteConnected: session.remoteConnected,
+            callEndReason: session.call?.callEndReason,
+            remoteEndReason: session.remoteParticipant?.callEndReason,
+            failed: session.outcome === 'error'
+        });
         activeSessionRef.current = undefined;
         session.unsubscribe?.();
         const canvas = canvasRef.current;
@@ -320,7 +332,7 @@ export default function CallScreen() {
         const videoContainer = videoContainerRef.current;
 
         clearPendingHangUpTimeout();
-        onCallEnded(session.meeting);
+        onCallEnded({meeting: session.meeting, outcome});
         setIsCallConnected(false);
         setIsDataChannelAvailable(false);
         setIsHangingUp(false);
@@ -361,7 +373,8 @@ export default function CallScreen() {
         if (activeSessionRef.current !== session) { return; }
 
         console.warn(reason);
-        // Publish billing before resetting the providers that own this component.
+        // Publish feedback and billing before resetting the providers that own this component.
+        session.outcome = 'error';
         finalizeCallEnd(session);
         try {
             await resetCallingStack();
@@ -621,21 +634,26 @@ export default function CallScreen() {
     /*
      * End the call.
      */
-    const endCall = (session = activeSessionRef.current) => {
+    const endCall = (session = activeSessionRef.current, assistantHungUp = false) => {
         if (!session || activeSessionRef.current !== session || session.isHangingUp) { return; }
 
         const callToEnd = session.call;
+        // A click must not relabel a call that has already ended.
+        if (assistantHungUp && (!callToEnd || callToEnd.state !== 'Disconnected')) {
+            session.outcome ??= 'assistant';
+        }
         if (!callToEnd || callToEnd.state === 'Disconnected') {
             finalizeCallEnd(session);
             return;
         }
 
         session.isHangingUp = true;
+        session.hangUpPending = true;
         setIsHangingUp(true);
         clearPendingHangUpTimeout();
         hangUpTimeoutRef.current = setTimeout(
             async () => {
-                if (callToEnd.state === 'Disconnected') {
+                if (!session.hangUpPending && callToEnd.state === 'Disconnected') {
                     finalizeCallEnd(session);
                     return;
                 }
@@ -646,6 +664,10 @@ export default function CallScreen() {
 
         callToEnd
             .hangUp({forEveryone: true})
+            .then(() => {
+                session.hangUpPending = false;
+                if (callToEnd.state === 'Disconnected') { finalizeCallEnd(session); }
+            })
             .catch(async error => {
                 if (activeSessionRef.current !== session) { return; }
                 console.error('Failed to hang up the call cleanly; resetting ACS call stack.', error);
@@ -716,6 +738,21 @@ export default function CallScreen() {
         console.log(`Call state: ${call.state}`);
 
         const onIdChanged = () => console.log(`Call Id changed: ${call.id}`);
+        const participantSubscriptions = new Map<RemoteParticipant, () => void>();
+        const isUser = (participant: RemoteParticipant) =>
+            'communicationUserId' in participant.identifier
+                && participant.identifier.communicationUserId === assistanceRequest.user.communicationUserId;
+        const trackParticipant = (participant: RemoteParticipant) => {
+            if (!isUser(participant) || participantSubscriptions.has(participant)) { return; }
+            session.remoteParticipant = participant;
+            const onParticipantStateChanged = () => {
+                if (activeSessionRef.current !== session) { return; }
+                if (participant.state === 'Connected') { session.remoteConnected = true; }
+            };
+            participant.on('stateChanged', onParticipantStateChanged);
+            participantSubscriptions.set(participant, onParticipantStateChanged);
+            onParticipantStateChanged();
+        };
         let hasConnected = false;
         const onStateChanged = () => {
             if (activeSessionRef.current !== session) { return; }
@@ -726,7 +763,7 @@ export default function CallScreen() {
                     if (hasConnected || session.isHangingUp) { return; }
                     hasConnected = true;
                     try {
-                        call.addParticipant(assistanceRequest.user);
+                        trackParticipant(call.addParticipant(assistanceRequest.user));
                         setIsCallConnected(true);
                         createDataChannel(call);
                     } catch (error) {
@@ -735,17 +772,32 @@ export default function CallScreen() {
                     }
                     break;
                 case 'Disconnected':
-                    finalizeCallEnd(session);
+                    // ACS can disconnect before hangUp rejects during media cleanup.
+                    // Wait for that result (bounded by the watchdog) before announcing success.
+                    if (!session.hangUpPending) { finalizeCallEnd(session); }
                     console.log(`Call ended, call end reason=${JSON.stringify(call.callEndReason)}`);
                     break;
             }
         };
         const onParticipantsUpdated = ({added, removed}: {added: RemoteParticipant[], removed: RemoteParticipant[]}) => {
             if (activeSessionRef.current !== session) { return; }
+            added.forEach(trackParticipant);
             added.forEach(subscribeToRemoteParticipant);
 
-            // End the call if the user unexpectedly drops.
-            if (removed.length) { endCall(session); }
+            const user = removed.find(isUser);
+            if (!user) { return; }
+            session.remoteParticipant = user;
+            // Preserve the cause before our cleanup hangup can overwrite it.
+            session.outcome = getCallEndOutcome({
+                assistantHungUp: session.outcome === 'assistant',
+                remoteConnected: session.remoteConnected,
+                callEndReason: call.callEndReason,
+                remoteEndReason: user.callEndReason,
+                failed: session.outcome === 'error'
+            });
+            // ACS populates the call reason before removing participants during whole-call teardown.
+            // Do not issue another hangup while that disconnect is already in progress.
+            if (!call.callEndReason) { endCall(session); }
         };
 
         call.on('idChanged', onIdChanged);
@@ -755,7 +807,9 @@ export default function CallScreen() {
             call.off('idChanged', onIdChanged);
             call.off('stateChanged', onStateChanged);
             call.off('remoteParticipantsUpdated', onParticipantsUpdated);
+            participantSubscriptions.forEach((listener, participant) => participant.off('stateChanged', listener));
         };
+        call.remoteParticipants.forEach(trackParticipant);
         call.remoteParticipants.forEach(subscribeToRemoteParticipant);
         onStateChanged();
     };
@@ -1099,7 +1153,7 @@ export default function CallScreen() {
                     >
                         <FontAwesomeIcon icon={faGear}/>
                     </button>
-                    <button id='hangup-button' disabled={isHangingUp} onClick={() => endCall()}>
+                    <button id='hangup-button' disabled={isHangingUp} onClick={() => endCall(activeSessionRef.current, true)}>
                         {isHangingUp ? (
                             <div className='spinner-container'>
                                 <div className='loading-spinner'/>
